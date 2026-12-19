@@ -78,6 +78,80 @@ function response() {
   }
 }
 const request = { headers: { authorization: 'Bearer test-token' }, method: 'POST' }
+const animationRequest = {
+  ...request,
+  body: { title: 'How search works', narration: 'Find matching documents.' },
+}
+test('animation reports safe upstream codes without leaking credentials, inputs or retrying', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.OPENAI_API_KEY = 'fixture-secret'
+  const warnings = t.mock.method(console, 'warn', () => {})
+  let remote
+  t.mock.method(globalThis, 'fetch', async () => remote)
+  for (const [status, code, advice] of [
+    [401, 'invalid_api_key', /OPENAI_API_KEY/],
+    [403, 'insufficient_permissions', /permissions/],
+    [404, 'model_not_found', /ANIMATION_MODEL/],
+    [429, 'insufficient_quota', /billing/],
+    [429, 'project_spend_limit_exceeded', /spending limit/],
+    [429, 'rate_limit_exceeded', /Wait before retrying/],
+    [503, 'fixture-secret', /service status/],
+  ]) {
+    const before = fetch.mock.callCount()
+    remote = Response.json(
+      { error: { code, message: 'fixture-secret including private slide content' } },
+      { status },
+    )
+    const res = response()
+    await animate(animationRequest, res)
+    assert.equal(fetch.mock.callCount(), before + 1)
+    assert.equal(res.code, 502)
+    assert.ok(res.payload.includes('HTTP ' + status))
+    assert.match(res.payload, advice)
+    assert.doesNotMatch(res.payload, /fixture-secret|private slide/)
+  }
+  assert.doesNotMatch(
+    JSON.stringify(warnings.mock.calls.map((c) => c.arguments)),
+    /fixture-secret|private slide/,
+  )
+})
+test('animation validates provider output, strips extra fields and trims configuration', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.OPENAI_API_KEY = ' fixture-key\n'
+  process.env.ANIMATION_MODEL = ' gpt-4o-mini '
+  let scene = { kind: 'flow', items: ['Query', 'Result'], extra: 'private' }
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ choices: [{ message: { content: JSON.stringify(scene) } }] }),
+  )
+  const ok = response()
+  await animate(animationRequest, ok)
+  assert.deepEqual(ok.payload, { kind: 'flow', items: scene.items, illustrative: true })
+  const [url, options] = fetch.mock.calls[0].arguments
+  assert.equal(url, 'https://api.openai.com/v1/chat/completions')
+  assert.equal(options.headers.Authorization, 'Bearer fixture-key')
+  assert.equal(JSON.parse(options.body).model, 'gpt-4o-mini')
+  for (scene of [
+    { kind: 'bars', items: ['x'], values: [-2] },
+    { kind: 'vectors', items: ['a'] },
+  ]) {
+    const bad = response()
+    await animate(animationRequest, bad)
+    assert.equal(bad.code, 502)
+    assert.match(bad.payload, /unusable scene/)
+  }
+  delete process.env.ANIMATION_MODEL
+})
+test('empty and oversized slide requests never reach OpenAI', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('No request expected'))
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.OPENAI_API_KEY = 'fixture-key'
+  for (const body of [{}, 'invalid JSON', { code: 'x'.repeat(16001) }]) {
+    const res = response()
+    await animate({ ...request, body }, res)
+    assert.equal(res.code, 400)
+  }
+  assert.equal(fetch.mock.callCount(), 0)
+})
 test('access check separates missing configuration from an incorrect token without a provider', (t) => {
   t.mock.method(globalThis, 'fetch', () => assert.fail('Verification must not contact providers'))
   for (const [configured, expected] of [

@@ -13,7 +13,7 @@ export function guard(req, res, provider) {
     res.status(401).send('Unauthorized')
     return false
   }
-  if (provider && !process.env[provider]) {
+  if (provider && !process.env[provider]?.trim()) {
     res.status(503).send('Configure ' + provider + ' in Vercel and redeploy.')
     return false
   }

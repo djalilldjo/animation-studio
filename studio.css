@@ -737,12 +737,25 @@ p {
   border-radius: 8px;
   font-size: 13px;
 }
+#animationResult,
 #voiceResult {
   padding: 10px 12px;
   background: var(--tint);
   border-radius: 8px;
   overflow-wrap: anywhere;
 }
+#animationResult {
+  margin: 10px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#localFallback {
+  display: block;
+  padding: 0;
+  white-space: normal;
+  text-align: left;
+}
+#animationResult,
 #voiceResult.danger {
   color: #9b2344;
   background: #fff0f4;

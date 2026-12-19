@@ -192,6 +192,7 @@ function render(rebuild = false) {
 }
 function select(i, at = 0) {
   pause()
+  $('animationResult').hidden = true
   editing = null
   if (i !== index) $('source').open = false
   index = i
@@ -416,6 +417,7 @@ function sceneEditor(a) {
     })
 }
 function setAnimation(s, a) {
+  $('animationResult').hidden = true
   change(() => {
     if (a) s.animation = a
     else {
@@ -428,8 +430,9 @@ templates($('templates'), (kind) => {
   if (kind === (slide().animation?.kind || 'none')) return
   setAnimation(slide(), kind === 'none' ? null : infer(slide(), kind))
 })
-$('autoAnimate').onclick = () => setAnimation(slide(), infer(slide()))
+$('localFallback').onclick = $('autoAnimate').onclick = () => setAnimation(slide(), infer(slide()))
 $('allAnimate').onclick = () => {
+  $('animationResult').hidden = true
   change(() => lesson.slides.forEach((s) => (s.animation = infer(s))))
   status('Local templates applied. Review illustrative values before presenting.')
 }
@@ -717,7 +720,7 @@ function voiceResult(message = '', error = false) {
 }
 function provider(button, fn) {
   let busy = false
-  const isVoice = ['generate', 'clone', 'loadVoices', 'moreVoices'].includes(button)
+  const isVoice = ['generate', 'clone', 'loadVoices', 'moreVoices', 'align'].includes(button)
   const b = $(button)
   b.onclick = async () => {
     if (busy) return
@@ -726,11 +729,17 @@ function provider(button, fn) {
     b.disabled = true
     b.textContent = 'Working…'
     if (isVoice) voiceResult()
+    if (button === 'aiAnimate') $('animationResult').hidden = true
+    const original = slide()
     try {
-      await fn(slide(), tracks[index])
+      await fn(original, tracks[index])
     } catch (err) {
       if (isVoice) voiceResult(err.message, true)
-      else status(err.message)
+      else if (button === 'aiAnimate' && original === slide()) {
+        $('animationError').textContent = err.message
+        $('animationResult').hidden = false
+        $('animationResult').scrollIntoView({ block: 'nearest' })
+      } else status(err.message)
     } finally {
       busy = false
       b.innerHTML = label
