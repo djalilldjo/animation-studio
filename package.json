@@ -1,1 +1,10 @@
-{"type":"module","private":true,"scripts":{"check":"node --check studio.js"}}
+{
+  "name": "ledmi-studio",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node preview.js",
+    "check": "node --check studio.js && node --check icons.js && node --check animation.js && node --check lesson.js && node --check preview.js && node --test tests/studio.test.js",
+    "test": "node --test tests/studio.test.js"
+  }
+}

@@ -1,16 +1,34 @@
-# Ledmi Learning Studio
-Independent static HTML/JS player with Vercel Node API functions. No DataCamp code or assets.
+# Ledmi Studio
 
-## Deploy
-Import this directory into a Git repository and Vercel (framework preset Other, no build command), or run `npx vercel` then `npx vercel --prod`. Set STUDIO_TOKEN (random secret), ELEVENLABS_API_KEY and OPENAI_API_KEY in Vercel environment variables. Redeploy. Never commit actual keys. Enter the studio token in the editor. Keep it private. Public playback does not need the token. API calls may incur charges. Voice creation requires ownership/permission and provider eligibility. Audio uploads must be below 4 MB. Microphone requires HTTPS or localhost.
+A responsive browser editor for narrated lessons, code walkthroughs and animated diagrams. Built with ES modules, Canvas, IndexedDB and Vercel functions. No frontend build or runtime package installation is required.
 
-## Authoring
-The included RAG example is silent until you attach audio. Select a chapter, record or upload audio, or enter an authorized ElevenLabs voice ID and generate. Align transcribes audio with Whisper word timestamps; it does not force-align a supplied script. Code cues are editable in JSON (seconds from slide start); automatic fallback highlights lines proportionally. Without transcription, captions are estimated, not accurate. Import notebooks to create code slides, then write narration. Export JSON and each audio separately before refreshing; audio is held in memory only. Applying JSON clears audio. For public publishing, this prototype needs persistent media storage and a lesson manifest loader; do not assume exported JSON includes audio. The diagram is a fixed vector example, not a general animation engine. No MP4 rendering or automatic script generation included. Provider integrations require live testing with credentials. For a production deployment add authentication, rate limiting, storage and a publication workflow.
+## Preview locally
 
-## References
-https://vercel.com/docs/functions
-https://elevenlabs.io/docs/api-reference
-https://platform.openai.com/docs/guides/speech-to-text
+Use Node.js 22 or later. Run `npm start` and open [the editor](http://127.0.0.1:4173). Run `npm run check` for syntax checks and automated tests. The local server serves only the editor and its assets. Provider actions need a Vercel deployment. Opening the HTML via file URL will block module imports in most browsers.
 
-## Animation engine
-Use Generate local animation (offline templates), Animate all slides locally, or Generate AI animation (server API with existing token and OPENAI_API_KEY). Scenes are editable in lesson JSON under `animation`: kind, items, optional vectors or values. The SVG renderer follows the audio clock or silent preview clock, including seek and speed. Templates are illustrative; review every numerical value. AI generates constrained scene data, never executable code. Optional ANIMATION_MODEL overrides gpt-4o-mini. Timing is proportional to slide duration, not semantic word-level alignment. No MP4 rendering. 
+## Author a lesson
+
+- Use the file-plus button for a new lesson, or import a JSON lesson or Jupyter notebook. Code cells become slides and are displayed as text. The editor never executes notebook code.
+- Click the header title to rename a lesson. Use **+** to add a slide and the **Slide editor** menu to duplicate, move or delete it. Undo and redo retain up to 40 edit groups during the session.
+- Edit the title, duration, code and narration directly. Choose a template and expand its edit panel to change labels or values. **Auto** infers a local template. **Auto-animate all slides** replaces every slide's scene. Review example values and AI output for correctness.
+- Attach or record audio using HTTPS or localhost. Audio sets the duration. Captions are estimated from narration unless you run **Voice → Transcribe & align**. This replaces narration with a transcript. Editing the script clears word timings. Edit code cues in JSON as seconds from slide start and one-based line numbers.
+- Use **Present** to play from the selected position in fullscreen. Space controls playback outside editing fields and buttons. Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo outside text fields.
+- **Export → Lesson with audio** creates a portable JSON file with embedded audio. **Lesson JSON only** excludes recordings. **Slide audio** exports the selected track. The editor does not render MP4.
+- Applied changes save to a single draft in IndexedDB, including narration audio. Drafts are local to a browser profile and origin. Other users of that profile can access them. Clearing site data, storage eviction or replacing the draft can remove work. Export backups, especially before starting a new lesson or changing devices. Unapplied JSON edits are temporary. Applying JSON detaches audio and can be undone.
+
+## Deploy and configure
+
+Deploy the repository root as a static project with Vercel Node functions. No build command is needed. Keep credentials in Vercel environment variables. Redeploy after changing their values.
+
+| Variable | Use |
+| --- | --- |
+| `STUDIO_TOKEN` | Private shared token for all provider actions |
+| `OPENAI_API_KEY` | Scene generation and audio transcription |
+| `ELEVENLABS_API_KEY` | Voice creation and narration |
+| `ANIMATION_MODEL` | Optional scene model override, defaults to `gpt-4o-mini` |
+
+Enter only the studio token under the settings gear. The editor keeps it in the current page and excludes it from drafts and exports. Provider keys stay in server functions. A shared token allows the holder to use billable services. For a wider audience, add per-user authorization, quotas and rate limits.
+
+**Generate with AI** sends slide title, script and code to OpenAI. Transcription sends audio to OpenAI. Voice generation sends a voice ID and script to ElevenLabs. Voice creation sends the selected recording to ElevenLabs and may require provider verification. Only use voices you own or have permission to use. Provider uploads must fit under the 4 MB request limit including multipart overhead. Local editing, templates, playback and file export work without these services.
+
+Inter is self-hosted under the [SIL Open Font License](fonts/LICENSE).

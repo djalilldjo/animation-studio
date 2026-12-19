@@ -1,7 +1,758 @@
-const $=id=>document.getElementById(id);const demo={title:'NVIDIA RAG: Embeddings and Vector Search',slides:[{title:'Search by meaning',type:'diagram',duration:9,narration:'A query becomes a vector. We compare its direction with document vectors to find relevant evidence.'},{title:'Cosine similarity',type:'code',duration:16,code:'import numpy as np\nq = np.array([3, 4])\nd = np.array([4, 3])\ndot = q @ d  # 24\nscore = dot / (5 * 5)\nprint(score)  # 0.96',narration:'Import NumPy. Define the query vector. Define the document vector. Calculate the dot product. Divide by the product of the norms. The score is zero point nine six.',cues:[{time:0,line:1},{time:2,line:2},{time:4,line:3},{time:7,line:4},{time:10,line:5},{time:13,line:6}]},{title:'Rank the documents',type:'code',duration:10,code:'scores = [1.0, 0.96, 0.0]\nranking = np.argsort(-np.array(scores))\nprint(ranking)  # [0, 1, 2]',narration:'The registration document ranks first. Fees ranks second. Sports ranks last. These are illustrative vectors, not actual NVIDIA model outputs.'}]};let lesson=structuredClone(demo),idx=0,t=0,playing=false,last=0,cc=true,rec,stream,blobs=new Map(),audio=new Audio(),url;const status=s=>$('status').textContent=s;const slide=()=>lesson.slides[idx];const dur=()=>slide().duration;const total=()=>lesson.slides.reduce((a,s)=>a+s.duration,0);const offset=()=>lesson.slides.slice(0,idx).reduce((a,s)=>a+s.duration,0);const fmt=n=>`${Math.floor(n/60)}:${String(Math.floor(n%60)).padStart(2,'0')}`;function sync(){ $('editor').value=JSON.stringify(lesson,null,2);$('chapters').replaceChildren(...lesson.slides.map((s,i)=>{let b=document.createElement('button');b.textContent=`${i+1}. ${s.title}`;b.onclick=()=>select(i);return b}));$('transcript').textContent=lesson.slides.map(s=>s.title+' — '+s.narration).join('\n\n');$('transcript').style.whiteSpace='pre-wrap'}function select(i,at=0){pause();idx=i;t=at;audio.pause();if(url)URL.revokeObjectURL(url);audio.removeAttribute('src');audio.load();if(blobs.has(i)){url=URL.createObjectURL(blobs.get(i));audio.src=url;audio.currentTime=at}render(true)}function render(rebuild=false){let s=slide();$('number').textContent=`${idx+1} / ${lesson.slides.length}`;$('title').textContent=s.title;if(rebuild){$('visual').replaceChildren();if(s.animation){let a=document.createElement('div');a.id='animatedScene';$('visual').append(a);if(s.code){let pre=document.createElement('pre');s.code.split('\n').forEach((l,i)=>{let d=document.createElement('div'),n=document.createElement('span');n.textContent=i+1;d.append(n,document.createTextNode(l));pre.append(d)});$('visual').append(pre)}}else if(s.type==='diagram'){$('visual').innerHTML='<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg"><path d="M20 165H300M150 185V15" stroke="#526e83"/><path d="M150 165L222 69" stroke="#55dfa3" stroke-width="4"/><path d="M150 165L246 93" stroke="#61a8ff" stroke-width="4"/><path d="M150 165L54 93" stroke="#f0b85c" stroke-width="4"/><g fill="#e9f1f6" font-size="11"><text x="210" y="55">Q / A (3,4)</text><text x="246" y="110">B (4,3)</text><text x="20" y="80">C (-4,3)</text></g></svg>'}else{let p=document.createElement('pre');(s.code||s.text||'').split('\n').forEach((l,i)=>{let d=document.createElement('div'),n=document.createElement('span');n.textContent=i+1;d.append(n,document.createTextNode(l));p.append(d)});$('visual').append(p)}}if(s.animation&&$('animatedScene'))drawScene($('animatedScene'),s.animation,t,dur());let cues=s.cues||[];let line=cues.filter(c=>c.time<=t).at(-1)?.line||Math.min(Math.floor(t/dur()*($('visual').querySelectorAll('pre div').length))+1,$('visual').querySelectorAll('pre div').length);$('visual').querySelectorAll('pre div').forEach((d,i)=>d.classList.toggle('active',i+1===line));let words=s.words?.length?s.words:s.narration.split(/\s+/).filter(Boolean).map((word,i,a)=>({word,start:i*dur()/a.length,end:(i+1)*dur()/a.length}));let w=Math.max(0,words.findIndex(v=>t>=v.start&&t<v.end));let start=Math.floor(w/12)*12;$('caption').replaceChildren(...words.slice(start,start+12).map((v,i)=>{let e=document.createElement(i+start===w?'b':'span');e.textContent=v.word+' ';return e}));$('caption').hidden=!cc;$('seek').value=(offset()+t)/total()*1000;$('clock').textContent=fmt(offset()+t)+' / '+fmt(total())}function pause(){playing=false;audio.pause();$('play').textContent='▶'}async function play(){if(t>=dur())t=0;playing=true;last=performance.now();$('play').textContent='Ⅱ';if(blobs.has(idx)){audio.currentTime=t;audio.playbackRate=+$('speed').value;try{await audio.play()}catch(e){pause();status(e.message)}}}function tick(now){if(playing){t=blobs.has(idx)?audio.currentTime:t+(now-last)/1000*+$('speed').value;if(t>=dur()||audio.ended&&blobs.has(idx)){if(idx+1<lesson.slides.length){select(idx+1);play()}else{t=dur();pause()}}render()}last=now;requestAnimationFrame(tick)}$('play').onclick=()=>playing?pause():play();$('seek').oninput=()=>{let n=+$('seek').value/1000*total(),i=0;while(i<lesson.slides.length-1&&n>=lesson.slides[i].duration)n-=lesson.slides[i++].duration;let was=playing;select(i,n);if(was)play()};$('speed').onchange=()=>audio.playbackRate=+$('speed').value;$('cc').onclick=()=>{cc=!cc;render()};$('mute').onclick=()=>{audio.muted=!audio.muted;$('mute').textContent=audio.muted?'Muted':'Sound'};$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('player').requestFullscreen();function validate(l){if(!Array.isArray(l.slides)||!l.slides.length||l.slides.some(s=>typeof s.title!=='string'||typeof s.narration!=='string'||!Number.isFinite(s.duration)||s.duration<=0))throw Error('Invalid lesson: slides need title, narration and positive duration.');return l}function load(l){lesson=validate(l);blobs.clear();sync();select(0)}$('apply').onclick=()=>{try{load(JSON.parse($('editor').value));status('Lesson applied; audio must be reattached.')}catch(e){status(e.message)}};function download(b,name){let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}$('save').onclick=()=>download(new Blob([JSON.stringify(lesson,null,2)],{type:'application/json'}),'lesson.json');$('import').onchange=async e=>{try{let f=e.target.files[0],l=JSON.parse(await f.text());if(l.cells)l={title:f.name,slides:l.cells.filter(c=>c.cell_type==='code').map((c,i)=>({title:`Code cell ${i+1}`,type:'code',code:Array.isArray(c.source)?c.source.join(''):c.source,narration:'',duration:15}))};load(l)}catch(e){status(e.message)}};async function attach(b,i=idx){let a=new Audio(),u=URL.createObjectURL(b);try{await new Promise((res,rej)=>{a.onloadedmetadata=res;a.onerror=()=>rej(Error('Invalid audio'));a.src=u});if(!Number.isFinite(a.duration)){a.currentTime=1e10;await new Promise((res,rej)=>{a.ontimeupdate=res;a.onerror=rej})}if(!Number.isFinite(a.duration)||a.duration<=0)throw Error('Cannot determine audio duration');blobs.set(i,b);lesson.slides[i].duration=a.duration;delete lesson.slides[i].words;sync();if(i===idx)select(i);status('Audio attached. Align to obtain real word timestamps.')}finally{URL.revokeObjectURL(u)}}$('audioFile').onchange=async e=>{try{await attach(e.target.files[0])}catch(e){status(e.message)}};$('record').onclick=async()=>{try{if(rec?.state==='recording'){rec.stop();$('record').textContent='Record microphone';return}let i=idx;stream=await navigator.mediaDevices.getUserMedia({audio:true});rec=new MediaRecorder(stream);let parts=[];rec.ondataavailable=e=>parts.push(e.data);rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());try{await attach(new Blob(parts,{type:rec.mimeType}),i)}catch(e){status(e.message)}};rec.start();$('record').textContent='Stop recording'}catch(e){status(e.message)}};async function api(path,body){let r=await fetch('/api/'+path,{method:'POST',headers:{Authorization:'Bearer '+$('token').value,...(body instanceof FormData?{}:{'Content-Type':'application/json'})},body:body instanceof FormData?body:JSON.stringify(body)});if(!r.ok)throw Error(await r.text());return r}async function action(fn){try{status('Working…');await fn()}catch(e){status(e.message)}}$('generate').onclick=()=>action(async()=>{let i=idx;if(!$('consent').checked)throw Error('Confirm voice permission');let r=await api('voice',{voiceId:$('voice').value,text:slide().narration,consent:true});await attach(await r.blob(),i)});$('clone').onclick=()=>action(async()=>{if(!$('consent').checked)throw Error('Confirm voice permission');let b=blobs.get(idx);if(!b)throw Error('Attach voice sample first');let f=new FormData();f.append('sample',b,'sample.webm');f.append('consent','true');let r=await (await api('clone',f)).json();$('voice').value=r.voice_id;status('Voice created; provider verification may be required.')});$('align').onclick=()=>action(async()=>{let i=idx,b=blobs.get(i);if(!b)throw Error('Attach audio first');let f=new FormData();f.append('audio',b,b.type.includes('mpeg')?'audio.mp3':b.type.includes('wav')?'audio.wav':'audio.webm');let r=await(await api('align',f)).json();lesson.slides[i].words=r.words;lesson.slides[i].narration=r.text;sync();render();status('Transcription saved. Edit code cue times in JSON if needed.')});$('exportAudio').onclick=()=>{let b=blobs.get(idx);if(b)download(b,`slide-${idx+1}.${b.type.includes('mpeg')?'mp3':b.type.includes('wav')?'wav':'webm'}`);else status('No audio attached')};sync();select(0);requestAnimationFrame(tick);
+import { icon, templates } from './icons.js'
+import { paint, infer, cleanScene } from './animation.js'
+import { demo, validate, parseFile, locate, caption, draft, encodeAudio, decodeAudio } from './lesson.js'
 
-function setAnimation(i,a){lesson.slides[i].animation=cleanScene(a);sync();if(i===idx)render(true)}
-$('autoAnimate').onclick=()=>action(async()=>{setAnimation(idx,infer(slide()));status('Illustrative animation generated. Edit scene JSON to customize.')});
-$('allAnimate').onclick=()=>action(async()=>{lesson.slides.forEach(s=>s.animation=cleanScene(infer(s)));sync();render(true);status('All slides animated with local templates.')});
-$('removeAnimate').onclick=()=>{delete slide().animation;sync();render(true)};
-$('aiAnimate').onclick=()=>action(async()=>{let i=idx,s=slide();let r=await(await api('animate',{title:s.title,narration:s.narration,code:s.code||''})).json();setAnimation(i,r);status('AI scene generated. Review labels and numerical values before publishing.')});
+const $ = (id) => document.getElementById(id)
+const el = (name, text, cls) => {
+  const node = document.createElement(name)
+  if (text != null) node.textContent = text
+  if (cls) node.className = cls
+  return node
+}
+let lesson = structuredClone(demo),
+  tracks = lesson.slides.map(() => null),
+  index = 0
+const slide = () => lesson.slides[index]
+const duration = () => slide().duration
+const total = () => lesson.slides.reduce((sum, s) => sum + s.duration, 0)
+const offset = () => lesson.slides.slice(0, index).reduce((sum, s) => sum + s.duration, 0)
+const pad = (n) => String(n).padStart(2, '0')
+const format = (t) => pad(Math.floor(t / 60)) + ':' + pad(Math.floor(t % 60))
+let statusTimer
+function status(message) {
+  $('status').textContent = message
+  $('status').hidden = false
+  clearTimeout(statusTimer)
+  statusTimer = setTimeout(() => ($('status').hidden = true), 4800)
+}
+function saved(message) {
+  $('saved').innerHTML = message ? '' : icon('saved')
+  $('saved').append(message || 'Saved locally')
+}
+function snapshot() {
+  return { lesson, tracks, index }
+}
+let revision = 0
+async function persist() {
+  const id = ++revision
+  saved('Saving…')
+  try {
+    await draft(snapshot())
+    if (id === revision) saved()
+  } catch {
+    saved('Unsaved')
+    status('Browser storage unavailable. Export your lesson before leaving.')
+  }
+}
+const undo = [],
+  redo = []
+let editing
+function remember(field) {
+  if (!field || editing !== field) {
+    undo.push(structuredClone(snapshot()))
+    if (undo.length > 40) undo.shift()
+    redo.length = 0
+  }
+  editing = field
+}
+document.addEventListener('focusout', () => (editing = null))
+function restore(data) {
+  lesson = validate(data.lesson)
+  tracks = data.tracks
+  select(data.index)
+}
+function historyStep(from, to) {
+  if (!from.length) return
+  to.push(structuredClone(snapshot()))
+  restore(from.pop())
+  persist()
+}
+$('undo').onclick = () => historyStep(undo, redo)
+$('redo').onclick = () => historyStep(redo, undo)
+function change(fn, field) {
+  pause()
+  remember(field)
+  fn()
+  time = Math.min(time, duration())
+  sync(field)
+  persist()
+}
+function structure(fn) {
+  remember()
+  const target = fn()
+  select(target)
+  persist()
+}
+function load(data, media = data.slides.map(() => null)) {
+  structure(() => {
+    lesson = data
+    tracks = media
+    return 0
+  })
+}
+function startLesson() {
+  const name = $('newName').value.trim() || 'Untitled lesson'
+  jsonDirty = false
+  load({ title: name, slides: [{ title: 'New slide', type: 'text', narration: '', duration: 10 }] })
+  $('tabs').firstElementChild.click()
+}
+$('newLesson').onclick = () => {
+  dialog('blank', 'New lesson')
+  $('newName').value = ''
+  $('newName').focus()
+  $('confirm').textContent = 'Create lesson'
+}
+const canvas = el('canvas')
+canvas.width = 1920
+canvas.height = 1080
+canvas.setAttribute('role', 'img')
+$('visual').append(canvas)
+function chapter(s, i) {
+  const b = el('button', null, 'chapter')
+  b.setAttribute('aria-current', i === index)
+  b.setAttribute('aria-label', 'Slide ' + (i + 1) + ', ' + (s.title || 'Untitled slide'))
+  const thumb = el('div', null, 'thumb'),
+    image = el('canvas')
+  image.width = 480
+  image.height = 270
+  paint(image, s, i)
+  thumb.append(image, el('time', format(s.duration)))
+  const text = el('div', null, 'chapterText')
+  text.append(el('span', pad(i + 1)), el('span', s.title || 'Untitled slide'))
+  b.append(thumb, text)
+  b.onclick = () => select(i)
+  return b
+}
+function sync(field) {
+  const s = slide(),
+    hasAudio = !!tracks[index]
+  $('lessonName').textContent = lesson.title || 'Untitled lesson'
+  $('slideCount').textContent = lesson.slides.length
+  if (field) $('chapters').children[index].replaceWith(chapter(s, index))
+  else $('chapters').replaceChildren(...lesson.slides.map(chapter))
+  for (const key of ['title', 'duration', 'narration', 'code']) {
+    if (field !== key)
+      $(key).value =
+        key === 'duration'
+          ? Number(s.duration.toFixed(3))
+          : key === 'code'
+            ? (s.code ?? s.text ?? '')
+            : s[key]
+  }
+  $('sourceName').textContent =
+    s.text != null && s.code == null ? 'Slide text' : s.code ? 'Slide code' : 'Add code'
+  $('wordCount').textContent = (s.narration.match(/\S+/g)?.length || 0) + ' words'
+  $('audioState').textContent = hasAudio ? 'Audio attached' : ''
+  $('audioInfo').textContent = hasAudio
+    ? 'Audio attached · ' +
+      format(s.duration) +
+      (s.words?.length ? ' · Aligned' : ' · Estimated captions')
+    : 'Use Upload audio or Record in Narration, or generate a voice below.'
+  for (const id of ['minus', 'plus', 'duration']) $(id).disabled = hasAudio
+  for (const id of ['align', 'detach', 'clone', 'exportAudio']) $(id).disabled = !hasAudio
+  $('locked').hidden = !hasAudio
+  $('undo').disabled = !undo.length
+  $('redo').disabled = !redo.length
+  $('delete').disabled = lesson.slides.length === 1
+  $('prev').disabled = $('moveUp').disabled = index === 0
+  $('next').disabled = $('moveDown').disabled = index === lesson.slides.length - 1
+  for (const button of $('templates').children)
+    button.setAttribute('aria-pressed', button.dataset.kind === (s.animation?.kind || 'none'))
+  if (!field) sceneEditor(s.animation)
+  if (!jsonDirty) $('editor').value = JSON.stringify(lesson, null, 2)
+  render(true)
+}
+// Both the visual and captions use a single media clock, including when seeking.
+let time = 0,
+  playing = false,
+  last = 0,
+  frame,
+  recording = false,
+  url,
+  run = 0,
+  lastCaption
+const audio = new Audio()
+function render(rebuild = false) {
+  const s = slide()
+  if (rebuild || s.animation || s.code || s.text) paint(canvas, s, index, time)
+  const words = caption(s, time)
+  const key = JSON.stringify(words)
+  if (lastCaption !== key) {
+    $('caption').replaceChildren(
+      ...words.map(({ text, active }, i) => el(active ? 'b' : 'span', (i ? ' ' : '') + text)),
+    )
+    lastCaption = key
+  }
+  const elapsed = offset() + time
+  $('seek').value = (elapsed / total()) * 10000
+  $('seek').style.setProperty('--pos', Number($('seek').value) / 100 + '%')
+  $('clock').textContent = format(elapsed)
+  $('total').textContent = '/ ' + format(total())
+  $('seek').setAttribute('aria-valuetext', format(elapsed) + ' of ' + format(total()))
+}
+function select(i, at = 0) {
+  pause()
+  editing = null
+  if (i !== index) $('source').open = false
+  index = i
+  time = at
+  if (url) URL.revokeObjectURL(url)
+  audio.removeAttribute('src')
+  if (tracks[index]) audio.src = url = URL.createObjectURL(tracks[index])
+  audio.load()
+  sync()
+  const b = $('chapters').children[index]
+  if (!document.fullscreenElement) {
+    const rail = $('chapters')
+    const r = rail.getBoundingClientRect(),
+      item = b.getBoundingClientRect()
+    if (item.left < r.left || item.right > r.right) rail.scrollLeft += item.left - r.left - 6
+    if (item.top < r.top || item.bottom > r.bottom) rail.scrollTop += item.top - r.top - 6
+  }
+}
+function pause() {
+  playing = false
+  run++
+  audio.pause()
+  cancelAnimationFrame(frame)
+  $('play').innerHTML = icon('play')
+  $('play').setAttribute('aria-label', 'Play')
+}
+async function play() {
+  if (recording) return status('Stop recording before playing the lesson.')
+  if (time >= duration()) select(index === lesson.slides.length - 1 ? 0 : index)
+  const id = ++run
+  playing = true
+  $('play').innerHTML = icon('pause')
+  $('play').setAttribute('aria-label', 'Pause')
+  if (tracks[index]) {
+    try {
+      audio.currentTime = time
+      audio.playbackRate = +$('speed').value
+      await audio.play()
+    } catch {
+      if (id === run) {
+        pause()
+        status('Cannot play this audio. Try another recording.')
+      }
+      return
+    }
+  }
+  if (id !== run) return
+  last = performance.now()
+  frame = requestAnimationFrame(tick)
+}
+function tick(now) {
+  if (!playing) return
+  if (now - last < 1000 / 45) {
+    frame = requestAnimationFrame(tick)
+    return
+  }
+  time = tracks[index] ? audio.currentTime : time + ((now - last) / 1000) * +$('speed').value
+  last = now
+  if (time >= duration() || (tracks[index] && audio.ended)) {
+    if (index < lesson.slides.length - 1) {
+      select(index + 1)
+      play()
+      return
+    }
+    time = duration()
+    pause()
+  } else frame = requestAnimationFrame(tick)
+  render()
+}
+$('play').onclick = () => (playing ? pause() : play())
+$('prev').onclick = () => select(index - 1)
+$('next').onclick = () => select(index + 1)
+$('seek').oninput = () => {
+  const pos = locate(lesson.slides, (+$('seek').value / 10000) * total())
+  const resume = playing
+  if (pos.index !== index) {
+    select(pos.index, pos.time)
+    if (resume && time < duration()) play()
+  } else {
+    time = pos.time
+    if (tracks[index]) audio.currentTime = time
+    last = performance.now()
+    render()
+  }
+}
+$('speed').onchange = () => (audio.playbackRate = +$('speed').value)
+$('cc').onclick = () => {
+  $('caption').hidden = !$('caption').hidden
+  $('cc').setAttribute('aria-pressed', !$('caption').hidden)
+}
+$('mute').onclick = () => {
+  audio.muted = !audio.muted
+  $('mute').setAttribute('aria-pressed', audio.muted)
+  $('mute').innerHTML = icon(audio.muted ? 'muted' : 'sound')
+  $('mute').title = audio.muted ? 'Unmute' : 'Mute'
+  $('mute').setAttribute('aria-label', $('mute').title)
+}
+$('full').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await $('player').requestFullscreen()
+  } catch {
+    status('Fullscreen is unavailable in this browser.')
+  }
+}
+$('present').onclick = () => {
+  $('full').click()
+  if (!playing) play()
+}
+
+function field(id, fn) {
+  $(id).oninput = () => change(() => fn(slide(), $(id).value), id)
+}
+field('title', (s, v) => (s.title = v))
+field('narration', (s, v) => {
+  s.narration = v
+  delete s.words
+})
+field('code', (s, v) => {
+  if (s.text != null && s.code == null) s.text = v
+  else s.code = v
+  delete s.cues
+})
+$('duration').oninput = () => {
+  const n = $('duration').valueAsNumber
+  if (Number.isFinite(n) && n >= 0.1) change(() => (slide().duration = n), 'duration')
+}
+$('duration').onchange = () => ($('duration').value = duration())
+$('minus').onclick = () => change(() => (slide().duration = Math.max(0.1, duration() - 1)))
+$('plus').onclick = () => change(() => (slide().duration = duration() + 1))
+function insert(duplicate) {
+  structure(() => {
+    const s = duplicate
+      ? structuredClone(slide())
+      : { title: 'New slide', narration: '', type: 'text', duration: 10 }
+    lesson.slides.splice(index + 1, 0, s)
+    tracks.splice(index + 1, 0, duplicate ? tracks[index] : null)
+    return index + 1
+  })
+  $('tabs').firstElementChild.click()
+  $('title').focus()
+  $('title').select()
+}
+$('add').onclick = () => insert(false)
+$('duplicate').onclick = () => insert(true)
+$('delete').onclick = () =>
+  structure(() => {
+    tracks.splice(index, 1)
+    lesson.slides.splice(index, 1)
+    return Math.min(index, lesson.slides.length - 1)
+  })
+function move(delta) {
+  structure(() => {
+    for (const list of [tracks, lesson.slides]) list.splice(index + delta, 0, list.splice(index, 1)[0])
+    return index + delta
+  })
+}
+$('moveUp').onclick = () => move(-1)
+$('moveDown').onclick = () => move(1)
+function sceneEditor(a) {
+  $('sceneEditor').hidden = !a
+  if (!a) return
+  const vector = a.kind === 'vectors',
+    bars = a.kind === 'bars',
+    network = a.kind === 'network'
+  const count = vector ? a.vectors.length : network ? 3 : a.items.length
+  $('sceneLabel').textContent = vector ? 'Edit vectors' : bars ? 'Edit bars' : 'Edit labels'
+  const fields = $('sceneFields')
+  fields.replaceChildren()
+  const header = el('div', null, 'row')
+  for (const name of ['Label', ...(vector ? ['X', 'Y'] : bars ? ['Value'] : [])])
+    header.append(el('span', name))
+  fields.append(header)
+  for (let i = 0; i < count; i++) {
+    const row = el('div', null, 'row')
+    const input = (label, value, update, numeric = false) => {
+      const node = el('input')
+      node.type = numeric ? 'number' : 'text'
+      if (!numeric) node.maxLength = 90
+      if (numeric) {
+        node.step = 'any'
+        if (bars) node.min = 0
+      }
+      node.value = value
+      node.setAttribute('aria-label', label + ' ' + (i + 1))
+      node.oninput = () => {
+        if (numeric && (!node.validity.valid || node.value === '')) return
+        value = numeric ? node.valueAsNumber : node.value
+        change(() => update(value), 'scene-' + label + i)
+      }
+      node.onblur = () => {
+        if (numeric && (node.value === '' || !node.validity.valid)) node.value = value
+      }
+      row.append(node)
+    }
+    input('Label', a.items[i] ?? 'Layer ' + (i + 1), (v) => (a.items[i] = v.slice(0, 90)))
+    if (vector)
+      for (const [j, axis] of ['X', 'Y'].entries())
+        input(axis, a.vectors[i][j], (v) => (a.vectors[i][j] = v), true)
+    if (bars) input('Value', a.values[i], (v) => (a.values[i] = v), true)
+    if (!network) {
+      const remove = el('button')
+      remove.innerHTML = icon('close')
+      remove.setAttribute('aria-label', 'Remove item ' + (i + 1))
+      remove.disabled = count === 1
+      remove.onclick = () =>
+        change(() => {
+          a.items.splice(i, 1)
+          if (vector) a.vectors.splice(i, 1)
+          if (bars) a.values.splice(i, 1)
+        })
+      row.append(remove)
+    }
+    fields.append(row)
+  }
+  $('addItem').hidden = network || count >= 6
+  $('addItem').onclick = () =>
+    change(() => {
+      a.items.push('Item ' + (count + 1))
+      if (vector) a.vectors.push([1, 1])
+      if (bars) a.values.push(1)
+    })
+}
+function setAnimation(s, a) {
+  change(() => {
+    if (a) s.animation = a
+    else {
+      delete s.animation
+      s.type = s.code ? 'code' : 'text'
+    }
+  })
+}
+templates($('templates'), (kind) => {
+  if (kind === (slide().animation?.kind || 'none')) return
+  setAnimation(slide(), kind === 'none' ? null : infer(slide(), kind))
+})
+$('autoAnimate').onclick = () => setAnimation(slide(), infer(slide()))
+$('allAnimate').onclick = () => {
+  change(() => lesson.slides.forEach((s) => (s.animation = infer(s))))
+  status('Local templates applied. Review illustrative values before presenting.')
+}
+for (const b of $('tabs').children)
+  b.onclick = () => {
+    for (const t of $('tabs').children) {
+      t.setAttribute('aria-pressed', t === b)
+      $(t.dataset.tab).hidden = t !== b
+    }
+  }
+let jsonDirty = false
+$('editor').oninput = () => (jsonDirty = true)
+$('resetJSON').onclick = () => {
+  jsonDirty = false
+  $('editor').value = JSON.stringify(lesson, null, 2)
+}
+$('apply').onclick = () => {
+  try {
+    const data = validate(JSON.parse($('editor').value))
+    jsonDirty = false
+    load(data)
+    status('Lesson applied. You can undo to restore the previous version.')
+  } catch (e) {
+    status(e.message)
+  }
+}
+function closeMenus(except) {
+  for (const b of document.querySelectorAll('.popup>button')) {
+    const show = b === except && $(b.getAttribute('aria-controls')).hidden
+    $(b.getAttribute('aria-controls')).hidden = !show
+    b.setAttribute('aria-expanded', show)
+  }
+}
+document.addEventListener('click', (e) => closeMenus(e.target.closest('.popup>button')))
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') closeMenus()
+  if ($('dialog').open || ev.target.matches('input,textarea,select,summary')) return
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+    ev.preventDefault()
+    $(ev.shiftKey ? 'redo' : 'undo').click()
+  } else if (ev.code === 'Space' && !ev.target.closest('button')) {
+    ev.preventDefault()
+    $('play').click()
+  }
+})
+function dialog(panel, title) {
+  pause()
+  for (const node of $('form').querySelectorAll('section')) node.hidden = node.id !== panel
+  $('dialogTitle').textContent = title
+  $('confirm').textContent = 'Done'
+  $('dialog').showModal()
+}
+$('settings').onclick = $('access').onclick = () => dialog('credentials', 'Studio settings')
+$('rename').onclick = () => {
+  dialog('renamePanel', 'Rename lesson')
+  $('name').value = lesson.title
+  $('name').select()
+}
+$('showTranscript').onclick = () => {
+  $('transcript').textContent = lesson.slides
+    .map((s, i) => i + 1 + '. ' + s.title + '\n' + s.narration)
+    .join('\n\n')
+  dialog('transcript', 'Full transcript')
+}
+$('close').onclick = () => $('dialog').close()
+$('form').onsubmit = (ev) => {
+  if (!$('blank').hidden) startLesson()
+  if (!$('renamePanel').hidden) {
+    const name = $('name').value.trim()
+    if (!name) {
+      ev.preventDefault()
+      $('name').focus()
+      return
+    }
+    change(() => (lesson.title = name))
+  }
+}
+function download(blob, name) {
+  const link = el('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000)
+}
+const audioName = (blob, i) =>
+  'slide-' +
+  (i + 1) +
+  '.' +
+  ({ mpeg: 'mp3', mp4: 'm4a', 'x-wav': 'wav' }[blob.type.split(/[\/;]/)[1]] ||
+    blob.type.split(/[\/;]/)[1] ||
+    'webm')
+$('exportAudio').onclick = () => download(tracks[index], audioName(tracks[index], index))
+function saveJSON(data, name) {
+  download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), name)
+}
+$('save').onclick = () => saveJSON(lesson, 'lesson.json')
+$('bundle').onclick = async () => {
+  try {
+    const data = structuredClone(lesson)
+    data.audio = await Promise.all(tracks.map(encodeAudio))
+    saveJSON(data, 'lesson-with-audio.json')
+  } catch {
+    status('Audio export failed. Export the lesson and audio separately.')
+  }
+}
+$('importBtn').onclick = () => $('import').click()
+$('import').onchange = async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    const data = JSON.parse(await file.text()),
+      parsed = parseFile(data, file.name)
+    const media = parsed.slides.map((_, i) => decodeAudio(data.audio?.[i]))
+    jsonDirty = false
+    load(parsed, media)
+    status('Lesson imported.')
+  } catch (err) {
+    status(err.message)
+  }
+}
+// Capture the original slide object. A pending recording or request can outlive a selection.
+function target(s) {
+  const i = lesson.slides.indexOf(s)
+  if (i < 0) throw Error('The original slide was replaced. Try again.')
+  return i
+}
+async function attach(s, blob) {
+  const probe = new Audio(),
+    src = URL.createObjectURL(blob)
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Could not read the audio duration.')), 15000)
+      const finish = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+      probe.onloadedmetadata = () => {
+        if (Number.isFinite(probe.duration)) finish()
+        else {
+          probe.onseeked = finish
+          probe.currentTime = 1e10
+        }
+      }
+      probe.onerror = () => {
+        clearTimeout(timer)
+        reject(Error('This audio file could not be played.'))
+      }
+      probe.src = src
+    })
+    if (!Number.isFinite(probe.duration) || probe.duration <= 0)
+      throw Error('Could not determine the audio duration.')
+    const i = target(s)
+    structure(() => {
+      tracks[i] = blob
+      s.duration = probe.duration
+      delete s.words
+      return index
+    })
+    status('Audio attached to slide ' + (i + 1) + '. Use Voice to align captions.')
+  } finally {
+    URL.revokeObjectURL(src)
+  }
+}
+$('detach').onclick = () =>
+  structure(() => {
+    tracks[index] = null
+    delete slide().words
+    return index
+  })
+$('upload').onclick = () => $('audioFile').click()
+$('audioFile').onchange = async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (file)
+    try {
+      await attach(slide(), file)
+    } catch (e) {
+      status(e.message)
+    }
+}
+let recorder
+function stopRecording() {
+  recording = false
+  $('record').classList.remove('recording')
+  $('record').innerHTML = icon('mic') + 'Record'
+}
+$('record').onclick = async () => {
+  if (recording) {
+    recorder.stop()
+    return
+  }
+  let stream
+  try {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)
+      throw Error('Recording needs HTTPS or localhost and microphone support.')
+    pause()
+    $('record').disabled = true
+    const s = slide()
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    const rec = new MediaRecorder(stream),
+      parts = []
+    recorder = rec
+    rec.ondataavailable = (e) => parts.push(e.data)
+    rec.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop())
+      stopRecording()
+      try {
+        await attach(s, new Blob(parts, { type: rec.mimeType }))
+      } catch (e) {
+        status(e.message)
+      }
+    }
+    rec.start()
+    recording = true
+    $('record').classList.add('recording')
+    $('record').innerHTML = icon('mic') + 'Stop'
+  } catch (e) {
+    stream?.getTracks().forEach((t) => t.stop())
+    stopRecording()
+    status(e.message)
+  } finally {
+    $('record').disabled = false
+  }
+}
+async function api(path, body) {
+  const token = $('token').value.trim()
+  if (!token) {
+    dialog('credentials', 'Studio access required')
+    $('token').focus()
+    throw Error('Enter your studio token, then retry the action.')
+  }
+  const form = body instanceof FormData
+  const res = await fetch('/api/' + path, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      ...(form ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: form ? body : JSON.stringify(body),
+  })
+  if (res.status === 401) throw Error('Check your studio access token in Settings.')
+  if (!res.ok)
+    throw Error(
+      res.status === 404 || res.status === 405
+        ? 'This action needs the Vercel API.'
+        : (await res.text()).slice(0, 180) || 'Provider request failed.',
+    )
+  return res
+}
+function provider(button, fn) {
+  let busy = false
+  const b = $(button)
+  b.onclick = async () => {
+    if (busy) return
+    busy = true
+    const label = b.innerHTML
+    b.disabled = true
+    b.textContent = 'Working…'
+    try {
+      await fn(slide(), tracks[index])
+    } catch (err) {
+      status(err.message)
+    } finally {
+      busy = false
+      b.innerHTML = label
+      b.disabled = (button === 'align' || button === 'clone') && !tracks[index]
+    }
+  }
+}
+function uploadAudio(blob, key, consent = false) {
+  if (!blob) throw Error('Attach audio first.')
+  if (blob.size >= 4000000) throw Error('Use audio under 4 MB for this service.')
+  const form = new FormData()
+  form.append(key, blob, audioName(blob, index))
+  if (consent) form.append('consent', 'true')
+  return form
+}
+function consent() {
+  if (!$('consent').checked) throw Error('Confirm that you have permission to use this voice.')
+}
+provider('generate', async (s) => {
+  consent()
+  const voiceId = $('voice').value.trim(),
+    text = s.narration.trim()
+  if (!voiceId || !text) throw Error('Enter a voice ID and narration first.')
+  const res = await api('voice', { voiceId, text, consent: true })
+  await attach(s, await res.blob())
+})
+provider('clone', async (s, blob) => {
+  consent()
+  const data = await (await api('clone', uploadAudio(blob, 'sample', true))).json()
+  if (!data.voice_id) throw Error('The provider did not return a voice ID.')
+  $('voice').value = data.voice_id
+  status('Voice created. Provider verification may be required.')
+})
+provider('align', async (s, blob) => {
+  const result = await (await api('align', uploadAudio(blob, 'audio'))).json()
+  if (tracks[target(s)] !== blob) throw Error('The audio changed. Align again.')
+  const next = validate({ slides: [{ ...s, narration: result.text, words: result.words }] }).slides[0]
+  change(() => Object.assign(s, next))
+  status('Transcript saved.')
+})
+provider('aiAnimate', async (s) => {
+  const scene = cleanScene(
+    await (await api('animate', { title: s.title, narration: s.narration, code: s.code || '' })).json(),
+  )
+  target(s)
+  setAnimation(s, scene)
+  status('AI scene generated. Review labels and values before presenting.')
+})
+await document.fonts.ready
+try {
+  const data = await draft()
+  if (data) {
+    restore(data)
+    saved()
+  } else {
+    select(0)
+    persist()
+  }
+} catch {
+  select(0)
+  saved('Unsaved')
+  status('Could not open the browser draft. Export to keep your changes.')
+}

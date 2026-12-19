@@ -1,2 +1,284 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ledmi Learning Studio</title><style>
-*{box-sizing:border-box}body{margin:0;background:#091522;color:#e9f1f6;font:15px system-ui}header,main{max-width:1200px;margin:auto;padding:18px}header{font-weight:700;color:#55dfa3}main{display:grid;grid-template-columns:2fr 1fr;gap:18px}section,aside{border:1px solid #294054;border-radius:12px;overflow:hidden}#stage{background:radial-gradient(#19354a 1px,transparent 1px) 0 0/20px 20px,#071e30;min-height:430px;padding:30px;display:flex;flex-direction:column;justify-content:center}h1{font-size:clamp(22px,4vw,36px);margin:10px 0 24px}#number{color:#55dfa3}pre{background:#102c42;border:1px solid #29465b;border-radius:8px;padding:12px;overflow:auto;font:15px/1.7 monospace}pre div{white-space:pre}pre div.active{background:#16483e;color:#55dfa3;border-left:3px solid #55dfa3}pre span{color:#8297a8;margin-right:12px}#caption{min-height:70px;text-align:center;padding:12px;background:#071e30}#caption b{color:#55dfa3}button,input,select,textarea{font:inherit;color:inherit;background:#152b3c;border:1px solid #385065;border-radius:6px;padding:8px}button{cursor:pointer}button:hover{border-color:#55dfa3}#play{background:#55dfa3;color:#071e30;border:0;border-radius:50%;width:42px;height:42px}#controls{padding:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}#seek{width:100%;accent-color:#55dfa3}aside{padding:15px}textarea{width:100%;min-height:110px}label{display:block;margin:12px 0 5px}#chapters button{display:block;width:100%;text-align:left;margin:5px 0}#status{color:#a9c3d3;white-space:pre-wrap}svg{max-width:100%;height:auto}#transcript{max-height:180px;overflow:auto}small{color:#a9c3d3}@media(max-width:760px){main{grid-template-columns:1fr;padding:8px}#stage{min-height:350px;padding:15px}} </style><header>◆ Dr. Ledmi Abdeldjalil · Learning Studio</header><main><section id="player"><div id="stage"><small id="number"></small><h1 id="title"></h1><div id="visual"></div></div><div id="caption"></div><div id="controls"><input id="seek" type="range" min="0" max="1000" value="0"><button id="play">▶</button><span id="clock">0:00 / 0:00</span><select id="speed"><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select><button id="cc">CC</button><button id="mute">Sound</button><button id="full">Fullscreen</button></div><div id="chapters" style="padding:12px"></div><details style="padding:12px"><summary>Full transcript</summary><div id="transcript"></div></details></section><aside><h2>Lesson editor</h2><small>Audio and lesson data stay in this browser unless you export or call the voice service.</small><label>Lesson JSON</label><textarea id="editor"></textarea><button id="apply">Apply lesson</button> <button id="save">Export JSON</button><label>Import lesson / Jupyter notebook</label><input id="import" type="file" accept=".json,.ipynb"><label>Recorded narration (selected slide)</label><input id="audioFile" type="file" accept="audio/*"><button id="record">Record microphone</button><label>Voice service (optional)</label><input id="voice" placeholder="Authorized ElevenLabs voice ID"><label><input id="consent" type="checkbox"> I own or have permission to use this voice.</label><button id="generate">Generate slide narration</button><button id="clone">Create voice from selected audio</button><label>Automatic animations</label><button id="autoAnimate">Generate local animation</button> <button id="aiAnimate">Generate AI animation</button> <button id="allAnimate">Animate all slides locally</button><button id="removeAnimate">Remove selected animation</button><label>Timing</label><button id="align">Transcribe / align selected audio</button><button id="exportAudio">Export slide audio</button><p id="status" role="status"></p><small>API actions require a configured server and access token.</small><label>Studio access token</label><input id="token" type="password" autocomplete="off"></aside></main><script src="animation.js"></script><script src="studio.js"></script></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ledmi Studio · Lesson editor</title>
+    <link rel="icon" href="mark.svg" />
+    <link
+      rel="preload"
+      href="fonts/inter-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="studio.css" />
+    <script type="module" src="studio.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="mark.svg" width="34" height="34" alt="" />Ledmi Studio</div>
+      <button id="rename" title="Rename lesson">
+        <span id="lessonName"></span><i data-icon="pencil"></i>
+      </button>
+      <div class="spacer"></div>
+      <span id="saved" role="status">Opening draft…</span>
+      <button class="square" id="settings" aria-label="Studio settings" title="Studio settings">
+        <i data-icon="settings"></i>
+      </button>
+      <div class="popup">
+        <button class="primary" id="export" aria-expanded="false" aria-controls="exports">
+          <i data-icon="download"></i>Export<i data-icon="down"></i>
+        </button>
+        <div class="menu" id="exports" hidden>
+          <button id="bundle"><i data-icon="package"></i>Lesson with audio</button>
+          <button id="save"><i data-icon="code"></i>Lesson JSON only</button>
+          <button id="exportAudio"><i data-icon="wave"></i>Slide audio</button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <nav aria-label="Slides">
+        <div class="heading">
+          <h2>Slides <span id="slideCount"></span></h2>
+          <button class="square" id="add" title="Add slide" aria-label="Add slide">
+            <i data-icon="plus"></i>
+          </button>
+        </div>
+        <div id="chapters"></div>
+        <div class="nav-bottom">
+          <button id="newLesson" class="outline square" aria-label="New lesson" title="New lesson">
+            <i data-icon="new"></i>
+          </button>
+          <button id="importBtn" title="Import lesson or Jupyter notebook" class="outline">
+            <i data-icon="upload"></i>Import lesson
+          </button>
+          <input id="import" type="file" accept=".json,.ipynb" hidden />
+        </div>
+      </nav>
+      <section class="workspace" aria-label="Workspace">
+        <div class="center">
+          <div class="heading toolbar">
+            <h2><i data-icon="monitor"></i>Preview</h2>
+            <div class="spacer"></div>
+            <button id="undo" class="square" title="Undo (Ctrl+Z)" aria-label="Undo">
+              <i data-icon="undo"></i>
+            </button>
+            <button id="redo" class="square" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+              <i data-icon="redo"></i>
+            </button>
+            <span class="divider"></span>
+            <button class="outline" id="present"><i data-icon="present"></i>Present</button>
+          </div>
+          <section id="player" aria-label="Lesson player">
+            <div id="stage">
+              <div id="visual"></div>
+              <div id="caption"></div>
+            </div>
+            <div id="controls">
+              <input
+                id="seek"
+                type="range"
+                min="0"
+                max="10000"
+                value="0"
+                aria-label="Seek through lesson"
+              />
+              <div class="transport">
+                <div class="time"><span id="clock"></span><span id="total"></span></div>
+                <div class="group">
+                  <button id="prev" class="square" aria-label="Previous slide" title="Previous slide">
+                    <i data-icon="prev"></i>
+                  </button>
+                  <button id="play" aria-label="Play"><i data-icon="play"></i></button>
+                  <button id="next" class="square" aria-label="Next slide" title="Next slide">
+                    <i data-icon="next"></i>
+                  </button>
+                </div>
+                <div class="group end">
+                  <select id="speed" title="Playback speed" aria-label="Playback speed">
+                    <option value=".75">0.75×</option>
+                    <option value="1" selected>1×</option>
+                    <option value="1.25">1.25×</option>
+                    <option value="1.5">1.5×</option>
+                    <option value="2">2×</option>
+                  </select>
+                  <button
+                    class="square"
+                    id="cc"
+                    title="Captions"
+                    aria-label="Captions"
+                    aria-pressed="true"
+                  >
+                    <i data-icon="cc"></i>
+                  </button>
+                  <button class="square" id="mute" title="Mute" aria-label="Mute" aria-pressed="false">
+                    <i data-icon="sound"></i>
+                  </button>
+                  <button class="square" id="full" title="Fullscreen" aria-label="Fullscreen">
+                    <i data-icon="full"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section id="scriptPanel">
+            <div class="heading">
+              <h2><i data-icon="wave"></i>Narration</h2>
+              <div class="spacer"></div>
+              <button id="upload"><i data-icon="upload"></i>Upload<span> audio</span></button>
+              <input id="audioFile" type="file" accept="audio/*" hidden />
+              <button class="outline" id="record"><i data-icon="mic"></i>Record</button>
+            </div>
+            <textarea
+              id="narration"
+              rows="3"
+              aria-label="Slide narration"
+              placeholder="Write what you want to say on this slide…"
+            ></textarea>
+            <div class="foot">
+              <span id="wordCount"></span><span id="audioState"></span>
+              <div class="spacer"></div>
+              <button id="showTranscript"><i data-icon="text"></i>Full transcript</button>
+            </div>
+          </section>
+        </div>
+      </section>
+      <aside>
+        <div class="heading">
+          <h2>Slide editor</h2>
+          <div class="popup">
+            <button
+              class="square"
+              id="more"
+              title="Slide actions"
+              aria-label="Slide actions"
+              aria-controls="actions"
+              aria-expanded="false"
+            >
+              <i data-icon="more"></i>
+            </button>
+            <div class="menu" id="actions" hidden>
+              <button id="duplicate"><i data-icon="copy"></i>Duplicate slide</button>
+              <button id="moveUp"><i data-icon="up"></i>Move up</button>
+              <button id="moveDown"><i data-icon="down"></i>Move down</button>
+              <button id="delete" class="danger"><i data-icon="trash"></i>Delete slide</button>
+            </div>
+          </div>
+        </div>
+        <div id="tabs">
+          <button data-tab="content" aria-pressed="true"><i data-icon="sliders"></i>Content</button>
+          <button data-tab="voices" aria-pressed="false"><i data-icon="mic"></i>Voice</button>
+          <button data-tab="json" aria-pressed="false"><i data-icon="code"></i>JSON</button>
+        </div>
+        <section id="content">
+          <label for="title">Slide title</label><input id="title" type="text" />
+          <label for="duration">Duration</label>
+          <div class="stepper">
+            <button id="minus" aria-label="Decrease duration"><i data-icon="minus"></i></button>
+            <input
+              type="number"
+              id="duration"
+              min="0.1"
+              step="any"
+              aria-label="Duration in seconds"
+            /><span>sec</span>
+            <button id="plus" aria-label="Increase duration"><i data-icon="plus"></i></button>
+          </div>
+          <small id="locked" hidden>Duration follows the attached audio.</small>
+          <details id="source">
+            <summary>
+              <i data-icon="code"></i><span id="sourceName">Slide code</span><i data-icon="down"></i>
+            </summary>
+            <textarea
+              id="code"
+              spellcheck="false"
+              aria-label="Slide code or text"
+              placeholder="Add a code example…"
+            ></textarea>
+          </details>
+          <hr />
+          <div class="heading">
+            <h3>Animation</h3>
+            <button id="autoAnimate" title="Generate a local animation for this slide">
+              <i data-icon="wand"></i>Auto
+            </button>
+          </div>
+          <div id="templates"></div>
+          <details id="sceneEditor">
+            <summary>
+              <i data-icon="pencil"></i><span id="sceneLabel"></span><i data-icon="down"></i>
+            </summary>
+            <div id="sceneFields"></div>
+            <button id="addItem"><i data-icon="plus"></i>Add item</button>
+          </details>
+          <button id="aiAnimate" class="ai"><i data-icon="spark"></i>Generate with AI</button>
+          <button id="allAnimate"><i data-icon="layers"></i>Auto-animate all slides</button>
+        </section>
+        <section id="voices" hidden>
+          <h3>Slide audio</h3>
+          <p id="audioInfo"></p>
+          <button class="outline wide" id="align"><i data-icon="wave"></i>Transcribe &amp; align</button>
+          <button class="wide danger" id="detach">Remove audio</button>
+          <hr />
+          <h3>ElevenLabs</h3>
+          <label for="voice">Voice ID</label
+          ><input id="voice" placeholder="Enter an authorized voice ID" autocomplete="off" />
+          <label class="check"
+            ><input id="consent" type="checkbox" />I own this voice or have permission to use it.</label
+          >
+          <button id="generate" class="primary wide"><i data-icon="mic"></i>Generate narration</button>
+          <button id="clone" class="outline wide">Create voice from audio</button>
+          <p>
+            Generation and transcription use paid services.
+            <button class="link" id="access">Studio access</button>
+          </p>
+        </section>
+        <section id="json" hidden>
+          <label for="editor">Lesson JSON</label>
+          <textarea id="editor" rows="19" spellcheck="false"></textarea>
+          <p>Applying replaces the lesson and detaches audio. Undo restores it.</p>
+          <button class="primary wide" id="apply">Apply lesson</button
+          ><button class="wide" id="resetJSON">Reload current lesson</button>
+        </section>
+      </aside>
+    </main>
+    <dialog id="dialog" aria-labelledby="dialogTitle">
+      <form method="dialog" id="form">
+        <div class="heading">
+          <h2 id="dialogTitle"></h2>
+          <button type="button" id="close" class="square" aria-label="Close">
+            <i data-icon="close"></i>
+          </button>
+        </div>
+        <section id="credentials" hidden>
+          <label for="token">Studio access token</label>
+          <input id="token" type="password" autocomplete="off" placeholder="Enter your studio token" />
+          <p>
+            Only the studio token belongs here. Your OpenAI and ElevenLabs keys stay on Vercel. This
+            token is cleared when you reload.
+          </p>
+          <p>
+            AI animation, narration, voice creation and transcription may incur charges. Local templates
+            work offline.
+          </p>
+          <hr />
+          <p>Ledmi Studio by Dr. Ledmi Abdeldjalil</p>
+        </section>
+        <section id="renamePanel" hidden>
+          <label for="name">Lesson name</label><input id="name" required />
+        </section>
+        <section id="blank" hidden>
+          <p>
+            This replaces your current browser draft. Export it first if you want to keep a separate
+            copy.
+          </p>
+          <label for="newName">Lesson name</label><input id="newName" placeholder="Untitled lesson" />
+        </section>
+        <section id="transcript" hidden></section>
+        <button class="primary" id="confirm" formnovalidate>Done</button>
+      </form>
+    </dialog>
+    <div id="status" role="status" hidden></div>
+  </body>
+</html>

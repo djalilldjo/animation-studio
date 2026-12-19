@@ -1,0 +1,5 @@
+.studio-test/
+tests/
+preview.js
+README.md
+.env*

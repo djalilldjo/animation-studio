@@ -1,2 +1,28 @@
-export function guard(req,res){if(req.method!=='POST'){res.status(405).end();return false}if(!process.env.STUDIO_TOKEN||req.headers.authorization!==`Bearer ${process.env.STUDIO_TOKEN}`){res.status(401).send('Unauthorized');return false}return true}
-export async function multipart(req){const chunks=[];let size=0;for await(const c of req){size+=c.length;if(size>4_000_000)throw Error('Audio must be under 4 MB');chunks.push(c)}return new Response(Buffer.concat(chunks),{headers:{'Content-Type':req.headers['content-type']}}).formData()}
+export function guard(req, res, provider) {
+  res.setHeader('Cache-Control', 'no-store')
+  if (req.method !== 'POST') {
+    res.status(405).end()
+    return false
+  }
+  if (!process.env.STUDIO_TOKEN || req.headers.authorization !== `Bearer ${process.env.STUDIO_TOKEN}`) {
+    res.status(401).send('Unauthorized')
+    return false
+  }
+  if (provider && !process.env[provider]) {
+    res.status(503).send('Configure ' + provider + ' in Vercel and redeploy.')
+    return false
+  }
+  return true
+}
+export async function multipart(req) {
+  const chunks = []
+  let size = 0
+  for await (const c of req) {
+    size += c.length
+    if (size > 4_000_000) throw Error('Audio must be under 4 MB')
+    chunks.push(c)
+  }
+  return new Response(Buffer.concat(chunks), {
+    headers: { 'Content-Type': req.headers['content-type'] },
+  }).formData()
+}
