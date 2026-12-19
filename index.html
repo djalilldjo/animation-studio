@@ -31,6 +31,7 @@
           <i data-icon="download"></i>Export<i data-icon="down"></i>
         </button>
         <div class="menu" id="exports" hidden>
+          <button id="exportMovie"><i data-icon="play"></i>Whole lesson as MP4</button>
           <button id="bundle"><i data-icon="package"></i>Lesson with audio</button>
           <button id="save"><i data-icon="code"></i>Lesson JSON only</button>
           <button id="exportAudio"><i data-icon="wave"></i>Slide audio</button>
@@ -400,6 +401,41 @@
         </section>
       </aside>
     </main>
+    <dialog id="movieDialog" aria-labelledby="movieTitle">
+      <div class="heading">
+        <h2 id="movieTitle"><i data-icon="play"></i>Export lesson as MP4</h2>
+        <button class="square" id="movieClose" aria-label="Close export">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <p id="movieSummary"></p>
+      <div id="movieSettings">
+        <label for="resolution">Video resolution</label>
+        <select id="resolution">
+          <option value="1080">Full HD · 1920 × 1080</option>
+          <option value="720">HD · 1280 × 720</option>
+        </select>
+        <label class="check"><input type="checkbox" id="movieCaptions" />Include visible captions</label>
+        <label class="check" id="directLabel" hidden
+          ><input type="checkbox" id="directSave" />Save directly to disk for long lessons</label
+        >
+        <p id="movieNotice"></p>
+        <p>
+          Exports at normal speed with all attached audio, even if preview is muted. Keep this tab open.
+          Your lesson stays on this device.
+        </p>
+      </div>
+      <div id="movieProgress" hidden>
+        <progress id="movieBar" max="100" value="0" aria-label="Video export progress"></progress>
+        <small id="movieSlide"></small>
+      </div>
+      <p id="movieStatus" role="status"></p>
+      <div class="movieButtons">
+        <button class="outline" id="movieCancel">Cancel</button>
+        <button class="primary" id="movieStart"><i data-icon="download"></i>Export MP4</button>
+        <a class="primary" id="movieDownload" hidden>Download again</a>
+      </div>
+    </dialog>
     <dialog id="dialog" aria-labelledby="dialogTitle">
       <form method="dialog" id="form">
         <div class="heading">

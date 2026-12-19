@@ -30,8 +30,16 @@ The importer groups paragraphs, shapes and pictures into up to ten reveal steps 
 - Edit the title, duration, code and narration directly. Choose a template and expand its edit panel to change labels or values. **Auto** infers a local template. **Auto-animate all slides** replaces every slide's scene. Review example values and AI output for correctness.
 - Attach or record audio using HTTPS or localhost. Audio sets the default duration. Captions are estimated from narration until you align recorded words. Edit code cues in JSON as seconds from slide start and one-based line numbers.
 - Use **Present** to play from the selected position in fullscreen. Space controls playback outside editing fields and buttons. Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo outside text fields.
-- **Export → Lesson with audio** creates a portable JSON file with embedded audio. **Lesson JSON only** excludes recordings. **Slide audio** exports the selected track. The editor does not render MP4.
+- **Export → Lesson with audio** creates a portable JSON file with embedded audio. **Lesson JSON only** excludes recordings. **Slide audio** exports the selected track.
 - Applied changes save to a single draft in IndexedDB, including narration audio. Drafts are local to a browser profile and origin. Other users of that profile can access them. Clearing site data, storage eviction or replacing the draft can remove work. Export backups, especially before starting a new lesson or changing devices. Unapplied JSON edits are temporary. Applying JSON detaches audio and can be undone.
+
+## Export a lesson as MP4
+
+1. Check slide durations in the player. **Fit to recording** includes the full voice track. A shorter slide cuts off speech in the video. Longer slides hold the picture in silence. Slides without audio are silent.
+2. Choose **Export → Whole lesson as MP4**. Select 1080p or 720p at 30 fps. **Include visible captions** burns the player's timed captions into the video. Review the warnings about missing or shortened recordings.
+3. Click **Export MP4** and keep the tab open. Export includes every slide in order at normal speed, including PowerPoint reveals, animations, code highlights and attached audio, regardless of preview mute or playback speed. It uses the current timings and runs locally without API credits.
+
+Use a recent desktop Chrome or Edge with H.264 encoding. Audio uses AAC when available, otherwise Opus, which some video players may not support. **Save directly to disk** limits memory use for longer projects and is selected automatically from five minutes on supported browsers. Otherwise the browser holds the completed MP4 in memory before download. Choose 720p if resources are limited. Keep an editable **Lesson with audio** backup as well.
 
 ## Clean up audio and align speech
 

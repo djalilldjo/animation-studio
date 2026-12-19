@@ -11,6 +11,7 @@ for (const name of [
   'reveals.js',
   'alignment.js',
   'audio-tools.js',
+  'video.js',
   'examples.js',
   'lesson.js',
   'mark.svg',
@@ -18,6 +19,23 @@ for (const name of [
 ])
   await copyFile(name, 'public/' + name)
 await cp('fonts', 'public/fonts', { recursive: true })
+await build({
+  stdin: {
+    contents:
+      "export {Output, BufferTarget, StreamTarget, Mp4OutputFormat, CanvasSource, AudioBufferSource, Quality, canEncodeVideo, canEncodeAudio} from 'mediabunny'",
+    resolveDir: process.cwd(),
+  },
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  minify: true,
+  outfile: 'public/mp4-bundle.js',
+  legalComments: 'eof',
+  banner: {
+    js: '/*! Mediabunny v1.66.8 | MPL-2.0 | Source: https://www.npmjs.com/package/mediabunny/v/1.66.8 | mp4-licenses.txt */',
+  },
+})
+await copyFile('node_modules/mediabunny/LICENSE', 'public/mp4-licenses.txt')
 await build({
   entryPoints: ['pptx.js'],
   bundle: true,

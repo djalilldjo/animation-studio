@@ -5,6 +5,7 @@ import { demo, validate, parseFile, locate, caption, decodeAudio, applyScript } 
 import { cleanScene, infer } from '../animation.js'
 import { cleanWords, matchScript } from '../alignment.js'
 import { wav } from '../audio-tools.js'
+import { copyVoice, videoPlan } from '../video.js'
 import { timeline, continueSlide, picture, schedule } from '../story.js'
 import { bstExample, mathExample } from '../examples.js'
 import { enabled, revealTimes, shownStep, fade, audioHint } from '../reveals.js'
@@ -16,6 +17,49 @@ import clone from '../api/clone.js'
 import { multipart } from '../api/_auth.js'
 import access from '../api/access.js'
 
+test('movie boundaries keep fractional slide durations in sync over a long lesson', () => {
+  const slides = Array.from({ length: 150 }, () => ({ duration: 12.01713 }))
+  const plan = videoPlan(slides)
+  let samples = 0,
+    frames = 0
+  for (const [i, slide] of plan.entries()) {
+    assert.equal(slide.firstFrame, frames)
+    const elapsed = (i + 1) * slides[i].duration
+    samples += slide.samples
+    frames = slide.endFrame
+    assert.equal(samples, Math.round(elapsed * 48000))
+    assert.equal(frames, Math.ceil(elapsed * 30))
+  }
+  assert.throws(() => videoPlan([{ duration: 0.11 }, { duration: 0.001 }]), /Slide 2/)
+})
+test('movie audio duplicates mono, clips to slide length, and leaves silence after speech', () => {
+  const left = new Float32Array([1, 2, 3, 4])
+  const right = new Float32Array([5, 6, 7, 8])
+  const voice = { length: 4, numberOfChannels: 1, getChannelData: (c) => [left, right][c] }
+  const output = [new Float32Array(3), new Float32Array(3)]
+  const read = (buffer, offset) => {
+    copyVoice(buffer, offset, 3, output)
+    return output.map((samples) => [...samples])
+  }
+  assert.deepEqual(read(voice, 0), [
+    [1, 2, 3],
+    [1, 2, 3],
+  ])
+  voice.numberOfChannels = 2
+  assert.deepEqual(read(voice, 2), [
+    [3, 4, 0],
+    [7, 8, 0],
+  ])
+  assert.deepEqual(read(voice, 4), [
+    [0, 0, 0],
+    [0, 0, 0],
+  ])
+  read(voice, 0)
+  assert.deepEqual(read(null, 0), [
+    [0, 0, 0],
+    [0, 0, 0],
+  ])
+})
 test('seek lands exactly on boundaries and clamps the end', () => {
   assert.deepEqual(locate(demo.slides, 9), { index: 1, time: 0 })
   assert.deepEqual(locate(demo.slides, 25), { index: 2, time: 0 })

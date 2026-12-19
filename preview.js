@@ -11,6 +11,9 @@ const files = {
   '/story.js': 'text/javascript',
   '/reveals.js': 'text/javascript',
   '/audio-tools.js': 'text/javascript',
+  '/video.js': 'text/javascript',
+  '/mp4-bundle.js': 'text/javascript',
+  '/mp4-licenses.txt': 'text/plain',
   '/alignment.js': 'text/javascript',
   '/noise-bundle.js': 'text/javascript',
   '/noise-licenses.txt': 'text/plain',
@@ -35,7 +38,7 @@ createServer(async (req, res) => {
   }
   try {
     const file =
-      path === '/' ? 'index.html' : /^\/(pptx|noise)-/.test(path) ? 'public' + path : path.slice(1)
+      path === '/' ? 'index.html' : /^\/(pptx|noise|mp4)-/.test(path) ? 'public' + path : path.slice(1)
     const data = await readFile(new URL(file, import.meta.url))
     res.writeHead(200, { 'Content-Type': files[path], 'Cache-Control': 'no-store' })
     res.end(data)

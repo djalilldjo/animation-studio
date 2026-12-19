@@ -73,6 +73,38 @@ export function fade(times, i, time) {
   const span = Math.min(0.32, (times[i + 1] ?? Infinity) - times[i])
   return time < times[i] ? 0 : span <= 0 ? 1 : Math.min(1, (time - times[i]) / span)
 }
+
+// Preview and MP4 export use the same slide coordinates and reveal masks.
+export function paintPowerPoint(canvas, s, slidePicture, tiles, step, progress) {
+  const ctx = canvas.getContext('2d')
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.fillStyle = '#0b0d22'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  const scale = Math.min(
+    canvas.width / slidePicture.naturalWidth,
+    canvas.height / slidePicture.naturalHeight,
+  )
+  const w = slidePicture.naturalWidth * scale,
+    h = slidePicture.naturalHeight * scale
+  const x = (canvas.width - w) / 2,
+    y = (canvas.height - h) / 2
+  const frames = s.powerpoint.frames
+  ctx.save()
+  if (enabled(s) && !frames?.length) {
+    ctx.beginPath()
+    ctx.rect(x, y, w, (h * (step + progress)) / parts(s).length)
+    ctx.clip()
+  }
+  ctx.drawImage(slidePicture, x, y, w, h)
+  for (let i = tiles.length - 1; i >= Math.max(1, step); i--) {
+    const tile = tiles[i]
+    if (!tile.naturalWidth) continue
+    const f = frames[i]
+    ctx.globalAlpha = i === step ? 1 - progress : 1
+    ctx.drawImage(tile, x + f.x * w, y + f.y * h, f.w * w, f.h * h)
+  }
+  ctx.restore()
+}
 export function audioHint(s) {
   const delta = s.duration - s.audioDuration
   const base = 'Audio ' + s.audioDuration.toFixed(1) + 's'

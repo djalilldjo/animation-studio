@@ -3,7 +3,7 @@ import { cleanWords, matchScript } from './alignment.js'
 import { reduceNoise, speechFiles } from './audio-tools.js'
 import { paint, infer, cleanScene } from './animation.js'
 import { timeline, schedule, continueSlide } from './story.js'
-import { audioHint, enabled, fade, parts, revealTimes, shownStep } from './reveals.js'
+import { audioHint, enabled, fade, parts, revealTimes, shownStep, paintPowerPoint } from './reveals.js'
 import { bstExample, mathExample } from './examples.js'
 import {
   demo,
@@ -288,34 +288,7 @@ function drawReveals(force = false) {
   const key = step + '-' + progress
   if (!force && lastReveal === key) return
   lastReveal = key
-  const ctx = canvas.getContext('2d')
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.fillStyle = '#0b0d22'
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-  const scale = Math.min(
-    canvas.width / slidePicture.naturalWidth,
-    canvas.height / slidePicture.naturalHeight,
-  )
-  const w = slidePicture.naturalWidth * scale,
-    h = slidePicture.naturalHeight * scale
-  const x = (canvas.width - w) / 2,
-    y = (canvas.height - h) / 2
-  const frames = s.powerpoint.frames
-  ctx.save()
-  if (!frames?.length) {
-    ctx.beginPath()
-    ctx.rect(x, y, w, (h * (step + progress)) / times.length)
-    ctx.clip()
-  }
-  ctx.drawImage(slidePicture, x, y, w, h)
-  for (let i = tiles.length - 1; i >= Math.max(1, step); i--) {
-    const tile = tiles[i]
-    if (!tile.naturalWidth) continue
-    const f = frames[i]
-    ctx.globalAlpha = i === step ? 1 - progress : 1
-    ctx.drawImage(tile, x + f.x * w, y + f.y * h, f.w * w, f.h * h)
-  }
-  ctx.restore()
+  paintPowerPoint(canvas, s, slidePicture, tiles, step, progress)
   canvas.setAttribute(
     'aria-label',
     s.title +
@@ -917,7 +890,8 @@ function closeMenus(except) {
 document.addEventListener('click', (e) => closeMenus(e.target.closest('.popup>button')))
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') closeMenus()
-  if ($('dialog').open || ev.target.matches('input,textarea,select,summary')) return
+  if ($('dialog').open || $('movieDialog').open || ev.target.matches('input,textarea,select,summary'))
+    return
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
     ev.preventDefault()
     $(ev.shiftKey ? 'redo' : 'undo').click()
@@ -1009,6 +983,134 @@ const audioName = (blob, i) =>
     blob.type.split(/[\/;]/)[1] ||
     'webm')
 $('exportAudio').onclick = () => download(tracks[index], audioName(tracks[index], index))
+let exportController, movieUrl
+const videoDialog = $('movieDialog')
+function closeMovie() {
+  if (exportController) {
+    exportController.abort()
+    $('movieStatus').textContent = 'Cancelling…'
+    return
+  }
+  videoDialog.close()
+}
+videoDialog.oncancel = (ev) => {
+  ev.preventDefault()
+  closeMovie()
+}
+videoDialog.onclose = () => {
+  if (movieUrl) URL.revokeObjectURL(movieUrl)
+  movieUrl = null
+  $('movieDownload').removeAttribute('href')
+}
+$('movieClose').onclick = $('movieCancel').onclick = closeMovie
+$('exportMovie').onclick = () => {
+  if (recording) return status('Stop recording before exporting.')
+  if (cleaning.size || aligning.size || scripting)
+    return status('Wait for audio and script processing to finish before exporting.')
+  pause()
+  const count = lesson.slides.length
+  const missing = count - tracks.filter(Boolean).length
+  const cuts = lesson.slides.flatMap((s, i) =>
+    tracks[i] && s.audioDuration > s.duration + 0.001 ? [i + 1] : [],
+  )
+  $('movieSummary').textContent =
+    count + (count === 1 ? ' slide' : ' slides') + ' · ' + format(Math.round(total())) + ' · 30 fps'
+  $('movieNotice').textContent = [
+    missing === count
+      ? 'No recordings attached. This video will be silent.'
+      : missing
+        ? missing +
+          (missing === 1 ? ' slide has' : ' slides have') +
+          ' no recording and will play silently.'
+        : '',
+    cuts.length
+      ? 'Audio ends early on ' +
+        (cuts.length === 1 ? 'slide ' : 'slides ') +
+        cuts.join(', ') +
+        '. Use Fit to recording to include the full voice track.'
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  $('movieCaptions').checked = !$('caption').hidden
+  $('directLabel').hidden = typeof window.showSaveFilePicker !== 'function'
+  $('directSave').checked = !$('directLabel').hidden && total() >= 300
+  $('movieStatus').textContent = ''
+  $('movieStatus').classList.remove('danger')
+  $('movieProgress').hidden = $('movieDownload').hidden = true
+  $('movieStart').hidden = $('movieSettings').hidden = false
+  $('movieCancel').textContent = 'Cancel'
+  videoDialog.showModal()
+}
+$('movieStart').onclick = async () => {
+  if (exportController) return
+  const controller = (exportController = new AbortController())
+  const { signal } = controller
+  const name =
+    (lesson.title
+      .replace(/[\\/:*?"<>|]/g, '-')
+      .trim()
+      .slice(0, 130) || 'Lesson') + '.mp4'
+  const message = $('movieStatus')
+  message.textContent = 'Preparing the video encoder…'
+  message.classList.remove('danger')
+  $('movieStart').hidden = $('movieSettings').hidden = true
+  $('movieProgress').hidden = false
+  $('movieBar').value = 0
+  $('movieSlide').textContent = ''
+  try {
+    const fileHandle = $('directSave').checked
+      ? await window.showSaveFilePicker({
+          suggestedName: name,
+          types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }],
+        })
+      : null
+    signal.throwIfAborted()
+    const copy = historySnapshot()
+    const { renderMovie } = await import('./video.js')
+    const result = await renderMovie(copy.lesson, copy.tracks, {
+      fileHandle,
+      signal,
+      height: Number($('resolution').value),
+      withCaptions: $('movieCaptions').checked,
+      progress(i, fraction, finishing) {
+        if (signal.aborted) return
+        $('movieSlide').textContent =
+          'Slide ' +
+          (i + 1) +
+          ' of ' +
+          copy.lesson.slides.length +
+          ' · ' +
+          (copy.lesson.slides[i].title || 'Untitled')
+        $('movieBar').value = fraction * 100
+        message.textContent = finishing
+          ? 'Finishing the MP4…'
+          : 'Exporting · ' + Math.floor(fraction * 100) + '%'
+      },
+    })
+    if (result) {
+      const link = $('movieDownload')
+      link.href = movieUrl = URL.createObjectURL(result)
+      link.download = name
+      link.hidden = false
+      link.click()
+    }
+    message.textContent = result
+      ? 'MP4 ready · ' + (result.size / 1000000).toFixed(1) + ' MB'
+      : 'MP4 saved to disk.'
+    $('movieCancel').textContent = 'Done'
+  } catch (error) {
+    if (signal.aborted || error.name === 'AbortError') videoDialog.close()
+    else {
+      message.classList.add('danger')
+      message.textContent = error.message || 'Could not export the video. Try 720p.'
+      $('movieProgress').hidden = true
+      $('movieStart').hidden = $('movieSettings').hidden = false
+    }
+  } finally {
+    exportController = null
+  }
+}
 function saveJSON(data, name) {
   download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), name)
 }

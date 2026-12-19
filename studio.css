@@ -776,6 +776,7 @@ p {
   margin-bottom: 10px;
 }
 #animationProvider,
+#resolution,
 #scriptProvider,
 #cuePanel select,
 #voices select {
@@ -954,6 +955,59 @@ dialog {
 }
 dialog::backdrop {
   background: #11162a66;
+}
+#exportMovie,
+#movieTitle svg {
+  color: var(--accent);
+}
+#exportMovie {
+  border-bottom: 1px solid var(--line);
+  border-radius: 6px 6px 0 0;
+  padding-block: 12px;
+  margin-bottom: 3px;
+}
+#movieSummary {
+  color: var(--ink);
+  font-weight: 550;
+}
+#movieSettings .check {
+  margin: 14px 0;
+}
+#movieNotice:not(:empty) {
+  padding: 10px 12px;
+  background: var(--tint);
+  border-radius: 9px;
+  color: #524288;
+}
+#movieStatus,
+#movieSlide {
+  overflow-wrap: anywhere;
+}
+#movieProgress {
+  margin: 18px 0;
+}
+#movieBar {
+  width: 100%;
+  height: 12px;
+  display: block;
+  margin-bottom: 9px;
+  accent-color: var(--accent);
+}
+.movieButtons {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+#movieDownload {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 550;
+  padding: 8px 12px;
+  border-radius: 8px;
 }
 #confirm {
   float: right;
