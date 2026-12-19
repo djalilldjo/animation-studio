@@ -4,7 +4,12 @@ export function guard(req, res, provider) {
     res.status(405).end()
     return false
   }
-  if (!process.env.STUDIO_TOKEN || req.headers.authorization !== `Bearer ${process.env.STUDIO_TOKEN}`) {
+  const token = process.env.STUDIO_TOKEN?.trim()
+  if (!token) {
+    res.status(503).send('STUDIO_TOKEN is missing. Set it for Production in Vercel and redeploy.')
+    return false
+  }
+  if (req.headers.authorization !== `Bearer ${token}`) {
     res.status(401).send('Unauthorized')
     return false
   }

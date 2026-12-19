@@ -8,6 +8,7 @@ import animate from '../api/animate.js'
 import align from '../api/align.js'
 import clone from '../api/clone.js'
 import { multipart } from '../api/_auth.js'
+import access from '../api/access.js'
 
 test('seek lands exactly on boundaries and clamps the end', () => {
   assert.deepEqual(locate(demo.slides, 9), { index: 1, time: 0 })
@@ -76,6 +77,24 @@ function response() {
   }
 }
 const request = { headers: { authorization: 'Bearer test-token' }, method: 'POST' }
+test('access check separates missing configuration from an incorrect token without a provider', (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Verification must not contact providers'))
+  for (const [configured, expected] of [
+    ['', 503],
+    ['  ', 503],
+    ['different-token', 401],
+    ['test-token', 204],
+    [' test-token\r\n', 204],
+  ]) {
+    process.env.STUDIO_TOKEN = configured
+    const res = response()
+    access(request, res)
+    assert.equal(res.code, expected)
+    assert.equal(res.headers['Cache-Control'], 'no-store')
+    assert.doesNotMatch(String(res.payload), /test-token|different-token/)
+  }
+  assert.equal(fetch.mock.callCount(), 0)
+})
 test('all provider routes enforce method, token and server credentials', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => assert.fail('No remote calls expected'))
   process.env.STUDIO_TOKEN = 'test-token'

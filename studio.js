@@ -483,6 +483,30 @@ function dialog(panel, title) {
   $('dialog').showModal()
 }
 $('settings').onclick = $('access').onclick = () => dialog('credentials', 'Studio settings')
+function accessResult(message, error = false) {
+  $('accessResult').textContent = message
+  $('accessResult').classList.toggle('danger', error)
+}
+$('token').oninput = () => accessResult('Verification uses no API credits.')
+$('verifyToken').onclick = async () => {
+  const token = $('token').value.trim()
+  if (!token) {
+    accessResult('Paste the token value first.', true)
+    $('token').focus()
+    return
+  }
+  $('verifyToken').disabled = true
+  accessResult('Verifying…')
+  try {
+    const res = await api('access', {})
+    if (res.status !== 204) throw Error('Verification unavailable. Refresh the studio and try again.')
+    if ($('token').value.trim() === token) accessResult('Token verified. Click Done to continue.')
+  } catch (error) {
+    if ($('token').value.trim() === token) accessResult(error.message, true)
+  } finally {
+    $('verifyToken').disabled = false
+  }
+}
 $('rename').onclick = () => {
   dialog('renamePanel', 'Rename lesson')
   $('name').value = lesson.title
@@ -671,7 +695,8 @@ async function api(path, body) {
     },
     body: form ? body : JSON.stringify(body),
   })
-  if (res.status === 401) throw Error('Check your studio access token in Settings.')
+  if (res.status === 401)
+    throw Error('Token mismatch. Copy the current STUDIO_TOKEN value from Vercel Production. Redeploy if you changed it.')
   if (!res.ok)
     throw Error(
       res.status === 404 || res.status === 405

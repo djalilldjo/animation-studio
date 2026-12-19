@@ -253,11 +253,13 @@
         </div>
         <section id="credentials" hidden>
           <label for="token">Studio access token</label>
-          <input id="token" type="password" autocomplete="off" placeholder="Enter your studio token" />
+          <input id="token" type="password" autocomplete="off" placeholder="Paste the STUDIO_TOKEN value" />
           <p>
-            Only the studio token belongs here. Your OpenAI and ElevenLabs keys stay on Vercel. This
-            token is cleared when you reload.
+            Paste only the value of STUDIO_TOKEN from Vercel Production. Keep your OpenAI and
+            ElevenLabs keys on Vercel. Reloading clears this field.
           </p>
+          <button class="outline" id="verifyToken" type="button">Verify token</button>
+          <p id="accessResult" role="status">Verification uses no API credits.</p>
           <p>
             AI animation, narration, voice creation and transcription may incur charges. Local templates
             work offline.
