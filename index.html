@@ -212,7 +212,12 @@
             <div id="sceneFields"></div>
             <button id="addItem"><i data-icon="plus"></i>Add item</button>
           </details>
-          <button id="aiAnimate" class="ai"><i data-icon="spark"></i>Generate with AI</button>
+          <label for="animationProvider">AI animation provider</label>
+          <select id="animationProvider">
+            <option value="openai">OpenAI</option>
+            <option value="nvidia">NVIDIA Nemotron 3.5 Lightning</option>
+          </select>
+          <button id="aiAnimate" class="ai"><i data-icon="spark"></i>Generate with OpenAI</button>
           <div id="animationResult" class="danger" hidden>
             <span id="animationError" role="alert"></span>
             <button class="link" id="localFallback">Use a free local animation</button>
@@ -274,7 +279,7 @@
           <label for="token">Studio access token</label>
           <input id="token" type="password" autocomplete="off" placeholder="Paste the STUDIO_TOKEN value" />
           <p>
-            Paste only the value of STUDIO_TOKEN from Vercel Production. Keep your OpenAI and
+            Paste only the value of STUDIO_TOKEN from Vercel Production. Keep your NVIDIA, OpenAI and
             ElevenLabs keys on Vercel. Reloading clears this field.
           </p>
           <button class="outline" id="verifyToken" type="button">Verify token</button>

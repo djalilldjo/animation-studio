@@ -825,13 +825,44 @@ provider('align', async (s, blob) => {
   change(() => Object.assign(s, next))
   status('Transcript saved.')
 })
+const animationProvider = $('animationProvider')
+const preference = 'ledmi.animationProvider'
+function updateProvider() {
+  $('animationResult').hidden = true
+  const name = animationProvider.value === 'nvidia' ? 'NVIDIA' : 'OpenAI'
+  $('aiAnimate').innerHTML = icon('spark') + 'Generate with ' + name
+  $('aiAnimate').title = 'Send this slide’s title, narration and code to ' + name
+}
+try {
+  if (localStorage.getItem(preference) === 'nvidia') animationProvider.value = 'nvidia'
+} catch {
+  // Private browsing can restrict local preferences.
+}
+updateProvider()
+animationProvider.onchange = () => {
+  updateProvider()
+  try {
+    localStorage.setItem(preference, animationProvider.value)
+  } catch {
+    status('Provider selected for this session.')
+  }
+}
 provider('aiAnimate', async (s) => {
-  const scene = cleanScene(
-    await (await api('animate', { title: s.title, narration: s.narration, code: s.code || '' })).json(),
-  )
-  target(s)
-  setAnimation(s, scene)
-  status('AI scene generated. Review labels and values before presenting.')
+  animationProvider.disabled = true
+  try {
+    const res = await api('animate', {
+      provider: animationProvider.value,
+      title: s.title,
+      narration: s.narration,
+      code: s.code || '',
+    })
+    const scene = cleanScene(await res.json())
+    target(s)
+    setAnimation(s, scene)
+    status('AI scene generated. Review labels and values before presenting.')
+  } finally {
+    animationProvider.disabled = false
+  }
 })
 await document.fonts.ready
 try {

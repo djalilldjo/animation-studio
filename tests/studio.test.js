@@ -82,6 +82,75 @@ const animationRequest = {
   ...request,
   body: { title: 'How search works', narration: 'Find matching documents.' },
 }
+const nvidiaRequest = {
+  ...request,
+  body: { ...animationRequest.body, provider: 'nvidia' },
+}
+test('Nemotron generates a validated scene without OpenAI credentials', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.NVIDIA_API_KEY = '  nvidia-fixture\n'
+  delete process.env.OPENAI_API_KEY
+  const content = '```json\n{"kind":"bars","items":["A","B"],"values":[3,4],"extra":"ignored"}\n```'
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content } }] }))
+  const res = response()
+  await animate({ ...nvidiaRequest, body: JSON.stringify(nvidiaRequest.body) }, res)
+  assert.deepEqual(res.payload, { kind: 'bars', items: ['A', 'B'], values: [3, 4], illustrative: true })
+  assert.equal(fetch.mock.callCount(), 1)
+  const [url, options] = fetch.mock.calls[0].arguments
+  assert.equal(url, 'https://integrate.api.nvidia.com/v1/chat/completions')
+  assert.equal(options.headers.Authorization, 'Bearer nvidia-fixture')
+  const body = JSON.parse(options.body)
+  assert.equal(body.model, 'nvidia/nemotron-3.5-lightning-30b-a3b')
+  assert.equal(body.chat_template_kwargs.enable_thinking, false)
+  assert.equal(body.stream, false)
+  assert.deepEqual(JSON.parse(body.messages[1].content), { ...animationRequest.body, code: '' })
+  assert.doesNotMatch(options.body, /nvidia-fixture|test-token/)
+})
+test('animation rejects unauthorized, unconfigured and unknown provider requests locally', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.OPENAI_API_KEY = 'openai-fixture'
+  delete process.env.NVIDIA_API_KEY
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('No provider expected'))
+  for (const [req, expected] of [
+    [{ ...nvidiaRequest, headers: {} }, 401],
+    [nvidiaRequest, 503],
+    ...['__proto__', 'constructor', 'https://example.org', null].map((provider) => [
+      { ...request, body: { ...animationRequest.body, provider } },
+      400,
+    ]),
+  ]) {
+    const res = response()
+    await animate(req, res)
+    assert.equal(res.code, expected)
+    if (expected === 503) assert.match(res.payload, /NVIDIA_API_KEY/)
+  }
+  assert.equal(fetch.mock.callCount(), 0)
+})
+test('NVIDIA errors preserve provider isolation and never return upstream secrets', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.OPENAI_API_KEY = 'openai-fixture'
+  process.env.NVIDIA_API_KEY = 'nvidia-fixture'
+  let remote
+  t.mock.method(globalThis, 'fetch', async () => remote)
+  for (const status of [401, 403, 429, 503]) {
+    remote = Response.json({ error: 'nvidia-fixture and private slide' }, { status })
+    const res = response()
+    await animate(nvidiaRequest, res)
+    assert.equal(res.code, 502)
+    assert.ok(res.payload.includes('NVIDIA Nemotron (HTTP ' + status + ')'))
+    assert.doesNotMatch(res.payload, /fixture|private slide/)
+  }
+  remote = Response.json({ choices: [{ message: { content: '{"kind":"script","items":["x"]}' } }] })
+  const bad = response()
+  await animate(nvidiaRequest, bad)
+  assert.match(bad.payload, /NVIDIA Nemotron returned an unusable scene/)
+  assert.equal(fetch.mock.callCount(), 5)
+  for (const call of fetch.mock.calls) {
+    assert.equal(call.arguments[0], 'https://integrate.api.nvidia.com/v1/chat/completions')
+    assert.equal(call.arguments[1].headers.Authorization, 'Bearer nvidia-fixture')
+  }
+  delete process.env.NVIDIA_API_KEY
+})
 test('animation reports safe upstream codes without leaking credentials, inputs or retrying', async (t) => {
   process.env.STUDIO_TOKEN = 'test-token'
   process.env.OPENAI_API_KEY = 'fixture-secret'

@@ -23,12 +23,15 @@ Deploy the repository root as a static project with Vercel Node functions. No bu
 | Variable | Use |
 | --- | --- |
 | `STUDIO_TOKEN` | Private shared token for all provider actions |
-| `OPENAI_API_KEY` | Scene generation and audio transcription |
+| `OPENAI_API_KEY` | OpenAI scene generation and audio transcription |
+| `NVIDIA_API_KEY` | NVIDIA Nemotron 3.5 Lightning scene generation |
 | `ELEVENLABS_API_KEY` | Voice creation and narration |
-| `ANIMATION_MODEL` | Optional scene model override, defaults to `gpt-4o-mini` |
+| `ANIMATION_MODEL` | Optional OpenAI scene model override, defaults to `gpt-4o-mini` |
 
 Enter only the studio token under the settings gear. The editor keeps it in the current page and excludes it from drafts and exports. Provider keys stay in server functions. A shared token allows the holder to use billable services. For a wider audience, add per-user authorization, quotas and rate limits.
 
-**Generate with AI** sends slide title, script and code to OpenAI. Transcription sends audio to OpenAI. Voice generation sends a voice ID and script to ElevenLabs. Voice creation sends the selected recording to ElevenLabs and may require provider verification. Only use voices you own or have permission to use. Provider uploads must fit under the 4 MB request limit including multipart overhead. Local editing, templates, playback and file export work without these services.
+To enable NVIDIA, get an API key from [NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b), set `NVIDIA_API_KEY` in Vercel Production and redeploy. Choose **Content → AI animation provider → NVIDIA Nemotron 3.5 Lightning**, then **Generate with NVIDIA**. The studio sends the selected slide’s title, script and code to the chosen provider. It validates the resulting scene and renders it locally. The provider preference stays in this browser. The default is OpenAI, and the studio never switches between services automatically. NVIDIA scene generation works without OpenAI credits.
+
+Transcription sends audio to OpenAI. Voice generation sends a voice ID and script to ElevenLabs. Voice creation sends the selected recording to ElevenLabs and may require provider verification. Only use voices you own or have permission to use. Provider uploads must fit under the 4 MB request limit including multipart overhead. Local editing, templates, playback and file export work without these services.
 
 Inter is self-hosted under the [SIL Open Font License](fonts/LICENSE).

@@ -729,6 +729,10 @@ p {
   margin: 12px 0;
   line-height: 1.6;
 }
+#animationProvider {
+  margin-bottom: 10px;
+}
+#animationProvider,
 #voices select {
   width: 100%;
   padding: 10px;
