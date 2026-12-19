@@ -21,11 +21,11 @@ const offset = () => lesson.slides.slice(0, index).reduce((sum, s) => sum + s.du
 const pad = (n) => String(n).padStart(2, '0')
 const format = (t) => pad(Math.floor(t / 60)) + ':' + pad(Math.floor(t % 60))
 let statusTimer
-function status(message) {
+function status(message, persistent = false) {
   $('status').textContent = message
   $('status').hidden = false
   clearTimeout(statusTimer)
-  statusTimer = setTimeout(() => ($('status').hidden = true), 4800)
+  if (!persistent) statusTimer = setTimeout(() => ($('status').hidden = true), 4800)
 }
 function saved(message) {
   $('saved').innerHTML = message ? '' : icon('saved')
@@ -812,10 +812,12 @@ $('import').onchange = async (e) => {
     if (/\.pptx$/i.test(file.name)) {
       const before = revision
       $('importBtn').disabled = true
-      status('Opening PowerPoint locally…')
-      const { readPowerPoint } = await import('./pptx-bundle.js')
+      status('Loading the PowerPoint reader… The first import may take a minute.', true)
+      const { readPowerPoint } = await import('./pptx-bundle.js').catch(() => {
+        throw Error('Could not load the PowerPoint reader. Check your connection and try again.')
+      })
       const deck = await readPowerPoint(file, (i, n) =>
-        status('Reading PowerPoint slide ' + i + ' of ' + n + '…'),
+        status('Reading PowerPoint slide ' + i + ' of ' + n + '…', true),
       )
       if (before !== revision || recording)
         throw Error('Lesson changed while opening the presentation. Import again when ready.')
