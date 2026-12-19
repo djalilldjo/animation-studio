@@ -221,13 +221,28 @@
           <button class="outline wide" id="align"><i data-icon="wave"></i>Transcribe &amp; align</button>
           <button class="wide danger" id="detach">Remove audio</button>
           <hr />
-          <h3>ElevenLabs</h3>
+          <div class="heading">
+            <h3>ElevenLabs</h3>
+            <button class="link" id="loadVoices">Load voices</button>
+          </div>
+          <div id="voicePicker" hidden>
+            <label for="voiceList">Account voices</label>
+            <select id="voiceList"></select>
+            <button id="moreVoices" class="link" hidden>Load more voices</button>
+          </div>
           <label for="voice">Voice ID</label
           ><input id="voice" placeholder="Enter an authorized voice ID" autocomplete="off" />
+          <label for="voiceModel">Narration model</label>
+          <select id="voiceModel">
+            <option value="eleven_multilingual_v2">Multilingual v2</option>
+            <option value="eleven_flash_v2_5">Flash v2.5</option>
+            <option value="eleven_v3">Eleven v3</option>
+          </select>
           <label class="check"
             ><input id="consent" type="checkbox" />I own this voice or have permission to use it.</label
           >
           <button id="generate" class="primary wide"><i data-icon="mic"></i>Generate narration</button>
+          <p id="voiceResult" role="status" hidden></p>
           <button id="clone" class="outline wide">Create voice from audio</button>
           <p>
             Generation and transcription use paid services.

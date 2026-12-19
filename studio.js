@@ -487,7 +487,10 @@ function accessResult(message, error = false) {
   $('accessResult').textContent = message
   $('accessResult').classList.toggle('danger', error)
 }
-$('token').oninput = () => accessResult('Verification uses no API credits.')
+$('token').oninput = () => {
+  accessResult('Verification uses no API credits.')
+  clearVoices()
+}
 $('verifyToken').onclick = async () => {
   const token = $('token').value.trim()
   if (!token) {
@@ -696,17 +699,25 @@ async function api(path, body) {
     body: form ? body : JSON.stringify(body),
   })
   if (res.status === 401)
-    throw Error('Token mismatch. Copy the current STUDIO_TOKEN value from Vercel Production. Redeploy if you changed it.')
+    throw Error(
+      'Token mismatch. Copy the current STUDIO_TOKEN value from Vercel Production. Redeploy if you changed it.',
+    )
   if (!res.ok)
     throw Error(
       res.status === 404 || res.status === 405
         ? 'This action needs the Vercel API.'
-        : (await res.text()).slice(0, 180) || 'Provider request failed.',
+        : (await res.text()).slice(0, 260) || 'Provider request failed.',
     )
   return res
 }
+function voiceResult(message = '', error = false) {
+  $('voiceResult').textContent = message
+  $('voiceResult').hidden = !message
+  $('voiceResult').classList.toggle('danger', error)
+}
 function provider(button, fn) {
   let busy = false
+  const isVoice = ['generate', 'clone', 'loadVoices', 'moreVoices'].includes(button)
   const b = $(button)
   b.onclick = async () => {
     if (busy) return
@@ -714,10 +725,12 @@ function provider(button, fn) {
     const label = b.innerHTML
     b.disabled = true
     b.textContent = 'Working…'
+    if (isVoice) voiceResult()
     try {
       await fn(slide(), tracks[index])
     } catch (err) {
-      status(err.message)
+      if (isVoice) voiceResult(err.message, true)
+      else status(err.message)
     } finally {
       busy = false
       b.innerHTML = label
@@ -736,12 +749,52 @@ function uploadAudio(blob, key, consent = false) {
 function consent() {
   if (!$('consent').checked) throw Error('Confirm that you have permission to use this voice.')
 }
+let voiceCursor = null
+function clearVoices() {
+  voiceCursor = null
+  $('voicePicker').hidden = true
+  $('voiceList').replaceChildren()
+  voiceResult()
+}
+async function listVoices(cursor) {
+  const token = $('token').value
+  const data = await (await api('voices', { cursor })).json()
+  if ($('token').value !== token) return
+  const select = $('voiceList')
+  if (!cursor) select.replaceChildren(new Option('Choose a voice…', ''))
+  const existing = new Set(Array.from(select.options, (option) => option.value))
+  for (const v of data.voices.sort((a, b) => Number(b.isDefault) - Number(a.isDefault))) {
+    if (existing.has(v.id)) continue
+    select.add(new Option(v.name + (v.isDefault ? ' · Default' : ''), v.id))
+    existing.add(v.id)
+  }
+  voiceCursor = data.cursor
+  $('moreVoices').hidden = !voiceCursor
+  $('voicePicker').hidden = false
+  const id = $('voice').value.trim()
+  select.value = existing.has(id) ? id : ''
+  if (existing.size === 1) voiceResult('No voices returned. Enter an authorized voice ID manually.')
+  else if (id && !select.value)
+    voiceResult('The current ID is outside this list. Choose a listed voice to try it instead.')
+}
+provider('loadVoices', () => listVoices(null))
+provider('moreVoices', () => listVoices(voiceCursor))
+$('voiceList').onchange = () => {
+  if ($('voiceList').value) $('voice').value = $('voiceList').value
+  $('consent').checked = false
+  voiceResult()
+}
+$('voice').oninput = () => {
+  $('voiceList').value = ''
+  $('consent').checked = false
+  voiceResult()
+}
 provider('generate', async (s) => {
   consent()
   const voiceId = $('voice').value.trim(),
     text = s.narration.trim()
   if (!voiceId || !text) throw Error('Enter a voice ID and narration first.')
-  const res = await api('voice', { voiceId, text, consent: true })
+  const res = await api('voice', { voiceId, text, model: $('voiceModel').value, consent: true })
   await attach(s, await res.blob())
 })
 provider('clone', async (s, blob) => {
@@ -749,7 +802,12 @@ provider('clone', async (s, blob) => {
   const data = await (await api('clone', uploadAudio(blob, 'sample', true))).json()
   if (!data.voice_id) throw Error('The provider did not return a voice ID.')
   $('voice').value = data.voice_id
-  status('Voice created. Provider verification may be required.')
+  $('voiceList').value = ''
+  voiceResult(
+    data.requires_verification
+      ? 'Voice created. Complete verification in ElevenLabs before generating narration.'
+      : 'Voice created. The new ID is ready to use.',
+  )
 })
 provider('align', async (s, blob) => {
   const result = await (await api('align', uploadAudio(blob, 'audio'))).json()

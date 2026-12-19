@@ -4,6 +4,7 @@ import { Readable } from 'node:stream'
 import { demo, validate, parseFile, locate, caption, decodeAudio } from '../lesson.js'
 import { cleanScene, infer } from '../animation.js'
 import voice from '../api/voice.js'
+import voices from '../api/voices.js'
 import animate from '../api/animate.js'
 import align from '../api/align.js'
 import clone from '../api/clone.js'
@@ -100,7 +101,7 @@ test('all provider routes enforce method, token and server credentials', async (
   process.env.STUDIO_TOKEN = 'test-token'
   delete process.env.OPENAI_API_KEY
   delete process.env.ELEVENLABS_API_KEY
-  for (const fn of [animate, voice, align, clone]) {
+  for (const fn of [animate, voice, voices, align, clone]) {
     for (const [input, code] of [
       [{ ...request, method: 'GET' }, 405],
       [{ ...request, headers: {} }, 401],
@@ -131,4 +132,74 @@ test('strict voice consent and server-only credential forwarding', async (t) => 
 })
 test('oversize audio never reaches a provider', async () => {
   await assert.rejects(multipart(Readable.from([Buffer.alloc(4000001)])), /under 4 MB/)
+})
+
+test('narration reports current and legacy error codes without exposing provider messages', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.ELEVENLABS_API_KEY = 'provider-fixture'
+  let remote
+  t.mock.method(globalThis, 'fetch', async () => remote)
+  for (const [detail, pattern] of [
+    [{ code: 'voice_not_found' }, /voice_not_found.*Load voices/],
+    [{ status: 'paid_plan_required' }, /paid_plan_required.*Default voice/],
+    [{ code: 'quota_exceeded' }, /credit balance/],
+    [{ code: 'invalid_api_key' }, /ELEVENLABS_API_KEY/],
+    [{ code: 'missing_permissions' }, /Text to Speech/],
+    [{ code: 'unsupported_model' }, /another narration model/],
+    [{ code: 'sk_private_key' }, /HTTP 400/],
+  ]) {
+    remote = Response.json(
+      { detail: { ...detail, message: 'Do not reveal provider-fixture or private narration.' } },
+      { status: 400 },
+    )
+    const res = response()
+    await voice({ ...request, body: { voiceId: 'abc123', text: 'test', consent: true } }, res)
+    assert.equal(res.code, 502)
+    assert.match(res.payload, pattern)
+    assert.doesNotMatch(res.payload, /provider-fixture|private narration|sk_private_key/)
+  }
+  remote = new Response('<html>Private diagnostics</html>', { status: 503 })
+  const res = response()
+  await voice({ ...request, body: { voiceId: 'abc123', text: 'test', consent: true } }, res)
+  assert.match(res.payload, /HTTP 503/)
+  assert.doesNotMatch(res.payload, /Private/)
+})
+test('voice listing uses the configured account and only returns picker fields', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.ELEVENLABS_API_KEY = ' provider-fixture '
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      voices: [
+        { voice_id: 'abc123', name: 'Example', category: 'premade', description: 'private metadata' },
+      ],
+      has_more: true,
+      next_page_token: 'page2',
+    }),
+  )
+  const res = response()
+  await voices({ ...request, body: { cursor: 'a&b' } }, res)
+  const [url, options] = fetch.mock.calls[0].arguments
+  assert.equal(url.origin + url.pathname, 'https://api.elevenlabs.io/v2/voices')
+  assert.equal(url.searchParams.get('next_page_token'), 'a&b')
+  assert.equal(options.headers['xi-api-key'], 'provider-fixture')
+  assert.deepEqual(res.payload, {
+    voices: [{ id: 'abc123', name: 'Example', isDefault: true }],
+    cursor: 'page2',
+  })
+})
+test('narration accepts only known models and never retries a paid request', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.ELEVENLABS_API_KEY = 'provider-fixture'
+  t.mock.method(globalThis, 'fetch', async () => new Response('audio'))
+  const body = { voiceId: 'abc123', text: 'Example', consent: true, model: 'fake' }
+  const bad = response()
+  await voice({ ...request, body }, bad)
+  assert.equal(bad.code, 400)
+  assert.equal(fetch.mock.callCount(), 0)
+  body.model = 'eleven_flash_v2_5'
+  await voice({ ...request, body }, response())
+  assert.equal(fetch.mock.callCount(), 1)
+  const [url, options] = fetch.mock.calls[0].arguments
+  assert.equal(url, 'https://api.elevenlabs.io/v1/text-to-speech/abc123')
+  assert.deepEqual(JSON.parse(options.body), { text: 'Example', model_id: 'eleven_flash_v2_5' })
 })

@@ -729,6 +729,24 @@ p {
   margin: 12px 0;
   line-height: 1.6;
 }
+#voices select {
+  width: 100%;
+  padding: 10px;
+  background: white;
+  border: 1px solid #dbdee8;
+  border-radius: 8px;
+  font-size: 13px;
+}
+#voiceResult {
+  padding: 10px 12px;
+  background: var(--tint);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+#voiceResult.danger {
+  color: #9b2344;
+  background: #fff0f4;
+}
 .check {
   display: flex;
   align-items: flex-start;

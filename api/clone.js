@@ -1,4 +1,5 @@
 import { guard, multipart } from './_auth.js'
+import { providerError } from './_elevenlabs.js'
 export const config = { api: { bodyParser: false } }
 export default async function (req, res) {
   if (!guard(req, res, 'ELEVENLABS_API_KEY')) return
@@ -11,13 +12,13 @@ export default async function (req, res) {
     body.append('files', f.get('sample'))
     let r = await fetch('https://api.elevenlabs.io/v1/voices/add', {
       method: 'POST',
-      headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY },
+      headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY.trim() },
       body,
     })
-    if (!r.ok) return res.status(502).send('Voice provider error ' + r.status)
-    const { voice_id } = await r.json()
-    res.json({ voice_id })
+    if (!r.ok) return providerError(r, res, 'clone')
+    const { voice_id, requires_verification } = await r.json()
+    res.json({ voice_id, requires_verification })
   } catch (e) {
-    res.status(400).send(e.message)
+    res.status(400).send('Check your sample and use a recording under 4 MB.')
   }
 }
