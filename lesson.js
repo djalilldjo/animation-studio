@@ -1,5 +1,6 @@
 import { cleanScene, infer } from './animation.js'
 import { validateFrames } from './reveals.js'
+import { effects } from './transitions.js'
 import { wordTrack, cleanStep } from './story.js'
 export const demo = {
   title: 'NVIDIA RAG: Embeddings and Vector Search',
@@ -77,6 +78,18 @@ export function validate(input) {
     )
       fail('word timings')
     const copy = { ...s }
+    if (s.transition != null) {
+      const { type, seconds } = s.transition
+      if (
+        typeof type !== 'string' ||
+        !Object.hasOwn(effects, type) ||
+        !Number.isFinite(seconds) ||
+        seconds < 0.1 ||
+        seconds > 2
+      )
+        fail('transition')
+      copy.transition = { type, seconds }
+    }
     if (s.timingOffset != null && (!Number.isFinite(s.timingOffset) || Math.abs(s.timingOffset) > 30))
       fail('caption offset')
     if (s.audioDuration != null && (!Number.isFinite(s.audioDuration) || s.audioDuration <= 0))

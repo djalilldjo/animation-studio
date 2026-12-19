@@ -33,6 +33,12 @@ The importer groups paragraphs, shapes and pictures into up to ten reveal steps 
 - **Export → Lesson with audio** creates a portable JSON file with embedded audio. **Lesson JSON only** excludes recordings. **Slide audio** exports the selected track.
 - Applied changes save to a single draft in IndexedDB, including narration audio. Drafts are local to a browser profile and origin. Other users of that profile can access them. Clearing site data, storage eviction or replacing the draft can remove work. Export backups, especially before starting a new lesson or changing devices. Unapplied JSON edits are temporary. Applying JSON detaches audio and can be undone.
 
+## Add slide transitions
+
+Select the **incoming** slide and choose **Content → Slide transition**. Pick Crossfade, Push left, Push right, Push up, Wipe right, Soft zoom or Fade through black. Use **Preview** to play the entrance with the beginning of that slide's audio. The first slide opens against a dark background. Existing lessons start with **None (cut)**.
+
+The effect runs inside the slide's duration. Its default is 0.6 seconds, adjustable from 0.1 to 2 seconds. Short slides limit the effect to half their duration. The voice, captions, reveals and code cues keep their original timestamps. **Apply to all slides** copies the selected effect and duration across the lesson, including the opening. You can then adjust individual slides or select **None (cut)** to remove an effect. Transition choices are saved in drafts and lesson JSON and rendered in MP4 exports.
+
 ## Export a lesson as MP4
 
 1. Check slide durations in the player. **Fit to recording** includes the full voice track. A shorter slide cuts off speech in the video. Longer slides hold the picture in silence. Slides without audio are silent.

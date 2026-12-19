@@ -6,6 +6,7 @@ import { cleanScene, infer } from '../animation.js'
 import { cleanWords, matchScript } from '../alignment.js'
 import { wav } from '../audio-tools.js'
 import { copyVoice, videoPlan } from '../video.js'
+import { effects, ease, transitionLength } from '../transitions.js'
 import { timeline, continueSlide, picture, schedule } from '../story.js'
 import { bstExample, mathExample } from '../examples.js'
 import { enabled, revealTimes, shownStep, fade, audioHint } from '../reveals.js'
@@ -17,6 +18,43 @@ import clone from '../api/clone.js'
 import { multipart } from '../api/_auth.js'
 import access from '../api/access.js'
 
+test('transitions survive lesson import and preserve all voice and frame boundaries', () => {
+  const original = Object.keys(effects).map((type, i) => ({
+    title: type,
+    narration: 'Test',
+    duration: 1.073 + i / 3,
+    audioDuration: 1.1,
+    transition: { type, seconds: 0.6 },
+  }))
+  const { slides } = parseFile(JSON.parse(JSON.stringify({ slides: original })), 'lesson.json')
+  assert.deepEqual(slides, original)
+  const cuts = slides.map(({ duration }) => ({ duration }))
+  assert.deepEqual(videoPlan(slides), videoPlan(cuts))
+  assert.equal(transitionLength(cuts[0]), 0)
+  assert.equal(transitionLength(slides[0]), 0)
+  assert.equal(transitionLength(slides[1]), 0.6)
+  assert.equal(transitionLength({ ...slides[1], duration: 0.5 }), 0.25)
+})
+test('invalid transition types and out-of-range speeds are rejected', () => {
+  const base = { title: 'A', narration: '', duration: 1 }
+  for (const [type, seconds] of [
+    ['fake', 1],
+    ['toString', 1],
+    ['fade', 0],
+    ['zoom', 2.1],
+    ['up', '1'],
+    ['wipe', NaN],
+  ]) {
+    assert.throws(
+      () => validate({ slides: [{ ...base, transition: { type, seconds } }] }),
+      /transition on slide 1/,
+    )
+  }
+})
+test('transition easing clamps endpoints and slows near both edges', () => {
+  assert.deepEqual([-1, 0, 0.5, 1, 2].map(ease), [0, 0, 0.5, 1, 1])
+  assert.ok(ease(0.1) < 0.1 && ease(0.9) > 0.9)
+})
 test('movie boundaries keep fractional slide durations in sync over a long lesson', () => {
   const slides = Array.from({ length: 150 }, () => ({ duration: 12.01713 }))
   const plan = videoPlan(slides)

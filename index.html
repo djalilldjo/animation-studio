@@ -201,6 +201,28 @@
           </div>
           <small id="locked" hidden></small>
           <button class="link" id="fitAudio" hidden>Fit to recording</button>
+          <div id="transitionPanel">
+            <div class="heading">
+              <label for="transition">Slide transition</label>
+              <button class="link" id="previewTransition" hidden><i data-icon="play"></i>Preview</button>
+            </div>
+            <div class="transitionOptions">
+              <select id="transition" aria-describedby="transitionHint"></select>
+              <div id="transitionSpeed" hidden>
+                <input
+                  id="transitionSeconds"
+                  type="number"
+                  aria-label="Transition duration in seconds"
+                  min="0.1"
+                  max="2"
+                  step="0.1"
+                />
+                <span>sec</span>
+              </div>
+            </div>
+            <small id="transitionHint" hidden></small>
+            <button id="allTransitions" class="link" hidden>Apply to all slides</button>
+          </div>
           <section id="powerPanel" hidden>
             <hr />
             <div class="heading">
@@ -421,8 +443,8 @@
         >
         <p id="movieNotice"></p>
         <p>
-          Exports at normal speed with all attached audio, even if preview is muted. Keep this tab open.
-          Your lesson stays on this device.
+          Includes slide transitions and all attached audio at normal speed, even if preview is muted.
+          Keep this tab open. Your lesson stays on this device.
         </p>
       </div>
       <div id="movieProgress" hidden>

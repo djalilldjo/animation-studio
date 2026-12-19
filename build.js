@@ -12,6 +12,7 @@ for (const name of [
   'alignment.js',
   'audio-tools.js',
   'video.js',
+  'transitions.js',
   'examples.js',
   'lesson.js',
   'mark.svg',

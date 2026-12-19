@@ -409,6 +409,25 @@ h2 svg {
   position: absolute;
   inset: 0;
 }
+#visual .entrance {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.thumb .transitionBadge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  background: #161134e6;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 10px;
+  padding: 2px 5px;
+  max-width: calc(100% - 56px);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
 #caption {
   overflow-wrap: anywhere;
   position: absolute;
@@ -660,6 +679,55 @@ small,
 p {
   color: var(--muted);
 }
+#transitionPanel {
+  margin-top: 12px;
+}
+#transitionPanel label {
+  margin: 8px 0;
+}
+#previewTransition svg {
+  width: 13px;
+  height: 13px;
+}
+.transitionOptions {
+  display: flex;
+  gap: 8px;
+}
+#transition {
+  min-width: 0;
+  flex: 1;
+}
+#transitionSpeed {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid #dbdee8;
+  border-radius: 8px;
+  padding-right: 9px;
+  font-size: 12px;
+  color: var(--muted);
+}
+#transitionSpeed input {
+  width: 58px;
+  padding: 9px 2px 9px 10px;
+  border: 0;
+  color: var(--ink);
+}
+#transitionSpeed input:focus-visible {
+  outline: none;
+}
+#transitionSpeed:focus-within {
+  outline: 3px solid #b8adff;
+  outline-offset: 2px;
+}
+#transitionHint {
+  display: block;
+  margin-top: 7px;
+  line-height: 1.45;
+}
+#allTransitions {
+  padding: 0;
+}
 #source {
   margin-top: 13px;
 }
@@ -776,6 +844,7 @@ p {
   margin-bottom: 10px;
 }
 #animationProvider,
+#transition,
 #resolution,
 #scriptProvider,
 #cuePanel select,

@@ -1,6 +1,7 @@
 import { paint } from './animation.js'
 import { timeline } from './story.js'
 import { caption } from './lesson.js'
+import { composite, transitionLength } from './transitions.js'
 import { enabled, fade, paintPowerPoint, revealTimes, shownStep } from './reveals.js'
 
 export const frameRate = 30
@@ -89,7 +90,7 @@ async function image(src) {
   await img.decode()
   return img
 }
-async function prepareFrame(canvas, s, index, withCaptions) {
+export async function prepareVisual(s, index) {
   const track = timeline(s)
   const ppt = s.powerpoint
   const picture = ppt ? await image(ppt.image) : null
@@ -98,18 +99,36 @@ async function prepareFrame(canvas, s, index, withCaptions) {
     ? await Promise.all((ppt.frames || []).map((f) => (f.patch ? image(f.patch) : null)))
     : []
   const times = animated ? revealTimes(s) : [0]
-  let previous
-  return (time) => {
-    const words = withCaptions ? caption(s, time) : []
+  let previous, target
+  return (canvas, time, words) => {
     if (ppt) {
       const step = shownStep(times, time)
       const progress = step ? fade(times, step, time) : 1
       const key = JSON.stringify([step, progress, words])
-      if (previous === key) return
+      if (target === canvas && previous === key) return false
+      target = canvas
       previous = key
       paintPowerPoint(canvas, s, picture, tiles, step, progress)
     } else paint(canvas, s, index, time, track)
-    paintCaption(canvas, words)
+    return true
+  }
+}
+
+// Rebuild the outgoing image without captions. Seeking into a transition
+// produces the same picture as reaching it through continuous playback.
+export function entrance(canvas, s, previous, before, draw) {
+  const from = canvas.cloneNode(false),
+    to = canvas.cloneNode(false)
+  if (previous) before(from, Math.max(0, previous.duration - 1 / (2 * frameRate)))
+  else {
+    const ctx = from.getContext('2d')
+    ctx.fillStyle = '#0b0d22'
+    ctx.fillRect(0, 0, from.width, from.height)
+  }
+  const length = transitionLength(s)
+  return (time) => {
+    draw(to, time)
+    composite(canvas, from, to, s.transition.type, time / length)
   }
 }
 
@@ -175,12 +194,16 @@ export async function renderMovie(
     output.addVideoTrack(video, { frameRate })
     if (audio) output.addAudioTrack(audio)
     await output.start()
-    let lastUpdate = 0
+    let lastUpdate = 0,
+      before
     for (const [i, s] of lesson.slides.entries()) {
       signal.throwIfAborted()
       const { start, firstFrame, endFrame, samples } = plan[i]
       progress(i, firstFrame / totalFrames)
-      const draw = await prepareFrame(canvas, s, i, withCaptions)
+      const draw = await prepareVisual(s, i)
+      const length = transitionLength(s)
+      let blend = length ? entrance(canvas, s, lesson.slides[i - 1], before, draw) : null
+      before = null
       const recording = await decodeRecording(tracks[i], i)
       let offset = 0
       for (let f = firstFrame; f < endFrame; f++) {
@@ -197,7 +220,14 @@ export async function renderMovie(
             offset += length
           }
         }
-        draw(t)
+        const words = withCaptions ? caption(s, t) : []
+        if (t < length) {
+          blend(t)
+          paintCaption(canvas, words)
+        } else {
+          blend = null
+          if (draw(canvas, t, words)) paintCaption(canvas, words)
+        }
         await video.add(f / frameRate, 1 / frameRate, {
           keyFrame: f === firstFrame || f % (frameRate * 2) === 0,
         })
@@ -207,6 +237,7 @@ export async function renderMovie(
           lastUpdate = performance.now()
         }
       }
+      if (lesson.slides[i + 1]?.transition) before = draw
     }
     signal.throwIfAborted()
     progress(plan.length - 1, 1, true)

@@ -5,6 +5,8 @@ import { paint, infer, cleanScene } from './animation.js'
 import { timeline, schedule, continueSlide } from './story.js'
 import { audioHint, enabled, fade, parts, revealTimes, shownStep, paintPowerPoint } from './reveals.js'
 import { bstExample, mathExample } from './examples.js'
+import { effects, transitionLength } from './transitions.js'
+import { prepareVisual, entrance, renderMovie } from './video.js'
 import {
   demo,
   validate,
@@ -166,6 +168,96 @@ let currentImage,
   times = [],
   lastReveal
 $('visual').append(slidePicture)
+const layer = el('canvas', null, 'entrance')
+layer.width = canvas.width
+layer.height = canvas.height
+layer.hidden = true
+layer.setAttribute('aria-hidden', 'true')
+$('visual').append(layer)
+let blend,
+  preparing,
+  previewing = false
+for (const [type, name] of Object.entries(effects)) $('transition').add(new Option(name, type))
+function transitionEditor(s, field) {
+  const length = transitionLength(s)
+  $('transition').value = s.transition?.type ?? 'none'
+  if (field !== 'transitionSeconds') $('transitionSeconds').value = s.transition?.seconds ?? 0.6
+  $('transitionSpeed').hidden = $('previewTransition').hidden = $('transitionHint').hidden = !length
+  $('allTransitions').hidden =
+    lesson.slides.length < 2 || (!length && !lesson.slides.some(transitionLength))
+  $('allTransitions').textContent = length ? 'Apply to all slides' : 'Remove all transitions'
+  if (length)
+    $('transitionHint').textContent =
+      (index
+        ? 'Plays from slide ' + index + ' as this slide starts.'
+        : 'Opens from a dark background.') +
+      (length < s.transition.seconds
+        ? ' Shortened to ' + Number(length.toFixed(3)) + 's to fit this slide.'
+        : '')
+}
+function setEffect(s, type, seconds) {
+  if (type === 'none') delete s.transition
+  else s.transition = { type, seconds }
+}
+$('transition').onchange = () =>
+  change(() => {
+    setEffect(slide(), $('transition').value, slide().transition?.seconds ?? 0.6)
+    time = 0
+  })
+$('transitionSeconds').oninput = () => {
+  const n = $('transitionSeconds').valueAsNumber
+  if (n >= 0.1 && n <= 2)
+    change(() => {
+      slide().transition.seconds = n
+      time = 0
+    }, 'transitionSeconds')
+}
+$('transitionSeconds').onchange = () => {
+  $('transitionSeconds').value = slide().transition?.seconds ?? 0.6
+}
+$('allTransitions').onclick = () =>
+  change(() => {
+    const { type, seconds } = slide().transition ?? { type: 'none' }
+    for (const s of lesson.slides) setEffect(s, type, seconds)
+    time = 0
+  })
+$('previewTransition').onclick = () => {
+  if (recording) return status('Stop recording before previewing.')
+  pause()
+  time = 0
+  play(true)
+}
+
+// Load the two adjacent images on demand. Discard stale decodes after
+// selection changes so rapid scrubbing cannot paint the wrong slide.
+function drawEntrance() {
+  const s = slide()
+  if (recording || (!playing && time === 0) || time >= transitionLength(s)) {
+    layer.hidden = true
+    return
+  }
+  if (blend) {
+    blend(time)
+    layer.hidden = false
+    return
+  }
+  if (!preparing) {
+    const previous = lesson.slides[index - 1]
+    const task = Promise.all([previous && prepareVisual(previous, index - 1), prepareVisual(s, index)])
+      .then(([before, draw]) => {
+        if (preparing !== task) return
+        blend = entrance(layer, s, previous, before, draw)
+        drawEntrance()
+      })
+      .catch(() => {
+        if (preparing !== task) return
+        layer.hidden = true
+        status('Unable to load a transition image. Check the slides.')
+      })
+    preparing = task
+  }
+  return preparing
+}
 function chapter(s, i) {
   const b = el('button', null, 'chapter')
   b.setAttribute('aria-current', i === index)
@@ -182,6 +274,7 @@ function chapter(s, i) {
     paint(image, s, i, s.animation?.kind === 'story' ? s.duration : 0)
   }
   thumb.append(image, el('time', format(s.duration)))
+  if (transitionLength(s)) thumb.append(el('span', effects[s.transition.type], 'transitionBadge'))
   const text = el('div', null, 'chapterText')
   text.append(el('span', pad(i + 1)), el('span', s.title || 'Untitled slide'))
   b.append(thumb, text)
@@ -193,6 +286,8 @@ function sync(field) {
   const s = slide(),
     hasAudio = !!tracks[index]
   track = timeline(s)
+  blend = preparing = null
+  transitionEditor(s, field)
   $('recordSteps').hidden = live?.slide !== s
   $('powerPanel').hidden = !s.powerpoint
   $('normalPanel').hidden = !!s.powerpoint
@@ -371,6 +466,7 @@ function render(rebuild = false) {
   if (enabled(s)) drawReveals(rebuild)
   if (!s.powerpoint && (rebuild || s.animation || s.code || s.text || s.cues))
     paint(canvas, s, index, time, track)
+  drawEntrance()
   const active =
     track.events.findLast((row) => row.time <= time) ?? track.lines.findLast((row) => row.time <= time)
   for (const row of $('cueRows').children) {
@@ -416,19 +512,26 @@ function select(i, at = 0) {
 }
 function pause() {
   playing = false
+  previewing = false
   run++
   audio.pause()
   cancelAnimationFrame(frame)
   $('play').innerHTML = icon('play')
   $('play').setAttribute('aria-label', 'Play')
 }
-async function play() {
+async function play(preview = false) {
   if (recording) return status('Stop recording before playing the lesson.')
   if (time >= duration()) select(index === lesson.slides.length - 1 ? 0 : index)
   const id = ++run
   playing = true
+  previewing = preview
   $('play').innerHTML = icon('pause')
   $('play').setAttribute('aria-label', 'Pause')
+  if (time < transitionLength(slide())) {
+    await drawEntrance()
+    if (id !== run) return
+    render()
+  }
   if (tracks[index] && time < slide().audioDuration) {
     try {
       audio.currentTime = time
@@ -456,9 +559,22 @@ function tick(now) {
   if (tracks[index] && time < slide().audioDuration && !audio.ended) time = audio.currentTime
   else time = (tracks[index] ? Math.max(time, slide().audioDuration) : time) + elapsed
   last = now
+  if (previewing && time >= transitionLength(slide())) {
+    time = transitionLength(slide())
+    pause()
+    render(true)
+    return
+  }
   if (time >= duration()) {
     if (index < lesson.slides.length - 1) {
+      const hold = transitionLength(lesson.slides[index + 1]) > 0
+      if (hold) {
+        if (!slidePicture.hidden && slidePicture.naturalWidth)
+          paintPowerPoint(layer, slide(), slidePicture, [], 0, 1)
+        else layer.getContext('2d').drawImage(canvas, 0, 0)
+      }
       select(index + 1)
+      if (hold) layer.hidden = false
       play()
       return
     }
@@ -471,6 +587,7 @@ $('play').onclick = () => (playing ? pause() : play())
 $('prev').onclick = () => select(index - 1)
 $('next').onclick = () => select(index + 1)
 $('seek').oninput = () => {
+  previewing = false
   const pos = locate(lesson.slides, (+$('seek').value / 10000) * total())
   const resume = playing
   if (pos.index !== index) {
@@ -1067,7 +1184,6 @@ $('movieStart').onclick = async () => {
       : null
     signal.throwIfAborted()
     const copy = historySnapshot()
-    const { renderMovie } = await import('./video.js')
     const result = await renderMovie(copy.lesson, copy.tracks, {
       fileHandle,
       signal,
@@ -1405,6 +1521,7 @@ $('record').onclick = async () => {
     }
     rec.start()
     recording = true
+    layer.hidden = true
     if (enabled(s)) {
       live = { slide: s, start: performance.now(), marks: [0] }
       $('revealOn').disabled = true
