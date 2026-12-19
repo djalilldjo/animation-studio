@@ -6,6 +6,7 @@ function advice(code, status, action) {
   if (/quota|credits|balance/.test(code))
     return 'Check your ElevenLabs credit balance and the spending limit on this API key.'
   if (/permission|forbidden|workspace_access/.test(code)) {
+    if (action === 'align') return 'Check Forced Alignment permissions on the ElevenLabs key.'
     if (action === 'voices')
       return 'Voice listing needs Voices Read permission. You can still enter a Voice ID manually.'
     return action === 'voice'

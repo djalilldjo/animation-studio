@@ -77,6 +77,8 @@ export function validate(input) {
     )
       fail('word timings')
     const copy = { ...s }
+    if (s.timingOffset != null && (!Number.isFinite(s.timingOffset) || Math.abs(s.timingOffset) > 30))
+      fail('caption offset')
     if (s.audioDuration != null && (!Number.isFinite(s.audioDuration) || s.audioDuration <= 0))
       fail('recording duration')
     if (s.powerpoint != null) {
@@ -139,6 +141,7 @@ export function parseFile(data, name) {
 export function caption(s, time) {
   if (s.audioDuration && time >= s.audioDuration) return []
   const words = wordTrack(s)
+  if (s.words?.length && time < words[0].start) return []
   const pos = Math.max(
     0,
     words.findLastIndex((w) => time >= w.start),

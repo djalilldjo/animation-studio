@@ -9,6 +9,8 @@ for (const name of [
   'animation.js',
   'story.js',
   'reveals.js',
+  'alignment.js',
+  'audio-tools.js',
   'examples.js',
   'lesson.js',
   'mark.svg',
@@ -26,6 +28,21 @@ await build({
   legalComments: 'eof',
 })
 const renderer = 'node_modules/@aiden0z/pptx-renderer/'
+await build({
+  entryPoints: ['noise-worker.js'],
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  minify: true,
+  outfile: 'public/noise-bundle.js',
+  legalComments: 'eof',
+})
+await writeFile(
+  'public/noise-licenses.txt',
+  (await readFile('RNNOISE-LICENSE.txt', 'utf8')) +
+    '\n\n@shiguredo/rnnoise-wasm\n' +
+    (await readFile('node_modules/@shiguredo/rnnoise-wasm/LICENSE', 'utf8')),
+)
 const notices = [
   renderer + 'LICENSE',
   renderer + 'THIRD_PARTY_NOTICES.md',

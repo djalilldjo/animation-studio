@@ -1,4 +1,6 @@
 import { icon, templates } from './icons.js'
+import { cleanWords, matchScript } from './alignment.js'
+import { reduceNoise, speechFiles } from './audio-tools.js'
 import { paint, infer, cleanScene } from './animation.js'
 import { timeline, schedule, continueSlide } from './story.js'
 import { audioHint, enabled, fade, parts, revealTimes, shownStep } from './reveals.js'
@@ -42,8 +44,11 @@ function saved(message) {
   $('saved').innerHTML = message ? '' : icon('saved')
   $('saved').append(message || 'Saved locally')
 }
+const originalAudio = new WeakMap()
+const cleaning = new Set(),
+  aligning = new Set()
 function snapshot() {
-  return { lesson, tracks, index }
+  return { lesson, tracks, index, originals: tracks.map((blob) => originalAudio.get(blob)) }
 }
 // Keep large, immutable JPEG strings out of the text editor and undo cloning.
 function editableLesson() {
@@ -96,6 +101,9 @@ document.addEventListener('focusout', () => (editing = null))
 function restore(data) {
   lesson = validate(data.lesson)
   tracks = data.tracks
+  data.originals?.forEach((blob, i) => {
+    if (blob && tracks[i]) originalAudio.set(tracks[i], blob)
+  })
   setAudioLengths()
   select(data.index)
 }
@@ -229,12 +237,16 @@ function sync(field) {
     s.text != null && s.code == null ? 'Slide text' : s.code ? 'Slide code' : 'Add code'
   $('wordCount').textContent = (s.narration.match(/\S+/g)?.length || 0) + ' words'
   $('audioState').textContent = hasAudio ? 'Audio attached' : ''
+  if (originalAudio.has(tracks[index])) $('audioState').textContent = 'Noise reduced'
+  $('adjustTiming').hidden = !s.words?.length
+  if (field !== 'timingOffset') $('timingOffset').value = s.timingOffset || 0
   $('audioInfo').textContent = hasAudio
     ? 'Audio attached · ' +
       format(s.audioDuration) +
       (s.words?.length ? ' · Aligned' : ' · Estimated captions')
     : 'Use Upload audio or Record in Narration, or generate a voice below.'
-  for (const id of ['align', 'detach', 'clone', 'exportAudio']) $(id).disabled = !hasAudio
+  for (const id of ['detach', 'clone', 'exportAudio']) $(id).disabled = !hasAudio
+  audioControls()
   $('locked').hidden = $('fitAudio').hidden = !hasAudio
   if (hasAudio) $('locked').textContent = audioHint(s)
   $('undo').disabled = !undo.length
@@ -409,6 +421,7 @@ function render(rebuild = false) {
 }
 function select(i, at = 0) {
   pause()
+  $('alignStatus').hidden = true
   $('animationResult').hidden = true
   editing = null
   if (i !== index) $('source').open = false
@@ -534,10 +547,36 @@ function field(id, fn) {
 field('title', (s, v) => (s.title = v))
 field('slideContent', (s, v) => (s.powerpoint.content = v))
 field('example', (s, v) => (s.example = v))
+let beforeCorrection
+$('narration').onfocus = () => {
+  beforeCorrection = { slide: slide(), words: slide().words, offset: slide().timingOffset }
+}
+$('narration').onblur = () => {
+  beforeCorrection = null
+}
 field('narration', (s, v) => {
   s.narration = v
   delete s.words
+  delete s.timingOffset
+  if (beforeCorrection?.slide === s && beforeCorrection.words?.length && v.trim()) {
+    // Always match against the original timings, not the previous keystroke.
+    try {
+      const result = matchScript(v, beforeCorrection.words, s.audioDuration ?? s.duration)
+      if (result.coverage >= 0.7 && result.words.length >= beforeCorrection.words.length * 0.7) {
+        s.words = result.words
+        if (beforeCorrection.offset) s.timingOffset = beforeCorrection.offset
+      }
+    } catch {
+      // Substantial rewrites use estimated timings until the next alignment.
+    }
+  }
 })
+$('timingOffset').oninput = () => {
+  const offset = $('timingOffset').valueAsNumber
+  if (Number.isFinite(offset) && Math.abs(offset) <= 30)
+    change(() => (slide().timingOffset = offset), 'timingOffset')
+}
+$('timingOffset').onchange = () => ($('timingOffset').value = slide().timingOffset || 0)
 field('code', (s, v) => {
   if (s.text != null && s.code == null) s.text = v
   else s.code = v
@@ -1088,7 +1127,55 @@ function target(s) {
   if (i < 0) throw Error('The original slide was replaced. Try again.')
   return i
 }
-async function attach(s, blob, marks) {
+function audioControls() {
+  const s = slide(),
+    blob = tracks[index],
+    clean = cleaning.has(s),
+    busy = aligning.has(s)
+  $('cleanAudio').disabled = !blob || busy || clean
+  $('cleanAudio').textContent = clean
+    ? 'Reducing noise…'
+    : originalAudio.has(blob)
+      ? 'Restore original audio'
+      : 'Reduce background noise'
+  $('noiseProgress').hidden = !clean
+  $('noiseProgress').textContent = clean ? 'Reducing noise on this device…' : ''
+  $('align').disabled = $('syncSpeech').disabled = !blob || busy || clean
+  $('alignMode').disabled = $('speechLanguage').disabled = busy
+  $('languagePanel').hidden = $('alignMode').value === 'forced'
+  $('alignHint').textContent =
+    $('alignMode').value === 'forced'
+      ? 'Sends your recording and exact script to ElevenLabs. Use when you read the script closely. May use credits.'
+      : ($('alignMode').value === 'spoken'
+          ? 'Replaces the written script with speech. '
+          : 'Keeps existing narration and fills blank scripts. ') +
+        'Sends audio to OpenAI. Long files may use multiple paid requests.'
+}
+$('alignMode').onchange = audioControls
+async function processAudio(s, blob) {
+  if (!blob || cleaning.has(s)) return
+  cleaning.add(s)
+  audioControls()
+  const original = originalAudio.get(blob)
+  try {
+    const next = original || (await reduceNoise(blob))
+    const i = target(s)
+    if (tracks[i] !== blob) return
+    if (!original) originalAudio.set(next, blob)
+    structure(() => {
+      tracks[i] = next
+      return index
+    })
+    status((original ? 'Original audio restored' : 'Noise reduced') + ' on slide ' + (i + 1) + '.')
+  } catch {
+    status('Noise reduction failed. The original audio is still attached. Try a shorter WAV or MP3.')
+  } finally {
+    cleaning.delete(s)
+    audioControls()
+  }
+}
+$('cleanAudio').onclick = () => processAudio(slide(), tracks[index])
+async function attach(s, blob, marks, clean = false) {
   const probe = new Audio(),
     src = URL.createObjectURL(blob)
   try {
@@ -1123,6 +1210,7 @@ async function attach(s, blob, marks) {
         delete s.fixedMarks
       } else if (!s.fixedMarks) delete s.marks
       delete s.words
+      delete s.timingOffset
       return index
     })
     status(
@@ -1130,6 +1218,7 @@ async function attach(s, blob, marks) {
         (i + 1) +
         (marks?.length > 1 ? ' with your reveal times.' : '. Use Voice to align captions.'),
     )
+    if (clean) await processAudio(s, blob)
   } finally {
     URL.revokeObjectURL(src)
   }
@@ -1139,6 +1228,7 @@ $('detach').onclick = () =>
     tracks[index] = null
     delete slide().audioDuration
     delete slide().words
+    delete slide().timingOffset
     return index
   })
 $('upload').onclick = () => $('audioFile').click()
@@ -1147,7 +1237,7 @@ $('audioFile').onchange = async (e) => {
   e.target.value = ''
   if (file)
     try {
-      await attach(slide(), file)
+      await attach(slide(), file, undefined, $('autoNoise').checked)
     } catch (e) {
       status(e.message)
     }
@@ -1193,7 +1283,10 @@ $('record').onclick = async () => {
     pause()
     $('record').disabled = true
     const s = slide()
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    const clean = $('autoNoise').checked
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: clean ? { echoCancellation: true, noiseSuppression: true } : true,
+    })
     const rec = new MediaRecorder(stream),
       parts = []
     recorder = rec
@@ -1203,7 +1296,7 @@ $('record').onclick = async () => {
       const marks = live?.marks
       stopRecording()
       try {
-        await attach(s, new Blob(parts, { type: rec.mimeType }), marks)
+        await attach(s, new Blob(parts, { type: rec.mimeType }), marks, clean)
       } catch (e) {
         status(e.message)
       }
@@ -1365,7 +1458,7 @@ function voiceResult(message = '', error = false) {
 }
 function provider(button, fn) {
   let busy = false
-  const isVoice = ['generate', 'clone', 'loadVoices', 'moreVoices', 'align'].includes(button)
+  const isVoice = ['generate', 'clone', 'loadVoices', 'moreVoices'].includes(button)
   const b = $(button)
   b.onclick = async () => {
     if (busy) return
@@ -1388,7 +1481,7 @@ function provider(button, fn) {
     } finally {
       busy = false
       b.innerHTML = label
-      b.disabled = (button === 'align' || button === 'clone') && !tracks[index]
+      b.disabled = button === 'clone' && !tracks[index]
     }
   }
 }
@@ -1463,27 +1556,91 @@ provider('clone', async (s, blob) => {
       : 'Voice created. The new ID is ready to use.',
   )
 })
-provider('align', async (s, blob) => {
-  const result = await (await api('align', uploadAudio(blob, 'audio'))).json()
-  if (tracks[target(s)] !== blob) throw Error('The audio changed. Align again.')
-  const next = validate({ slides: [{ ...s, narration: result.text, words: result.words }] }).slides[0]
-  change(() => Object.assign(s, next))
-  status('Transcript saved.')
-})
-provider('syncSpeech', async (s, blob) => {
-  const result = await (await api('align', uploadAudio(blob, 'audio'))).json()
-  if (tracks[target(s)] !== blob) throw Error('The audio changed. Sync again.')
-  if (!result.words?.length) throw Error('No words detected. Check the recording.')
-  const next = validate({ slides: [{ ...s, words: result.words }] }).slides[0]
-  change(() => {
-    s.words = next.words
-    if (!s.narration.trim()) s.narration = result.text
-    delete s.marks
-    delete s.fixedMarks
-    if (slide() === s) time = 0
-  })
-  status('Reveals follow the recorded words. Review the timings or undo to restore manual marks.')
-})
+async function alignRecording(syncReveals) {
+  const s = slide(),
+    blob = tracks[index],
+    script = s.narration
+  if (!blob || aligning.has(s) || cleaning.has(s)) return
+  const mode = syncReveals ? 'script' : $('alignMode').value
+  const forced = mode === 'forced',
+    language = $('speechLanguage').value
+  const button = $(syncReveals ? 'syncSpeech' : 'align'),
+    label = button.innerHTML
+  function feedback(message, error = false) {
+    if (s !== slide() || syncReveals) return status(message)
+    $('alignStatus').hidden = false
+    $('alignStatus').textContent = message
+    $('alignStatus').classList.toggle('danger', error)
+  }
+  function checkSource() {
+    if (tracks[target(s)] !== blob || s.narration !== script)
+      throw Error('Audio or script changed. Align again.')
+  }
+  aligning.add(s)
+  audioControls()
+  button.textContent = 'Aligning…'
+  try {
+    if (forced && !script.trim())
+      throw Error('Write or import the spoken script first, or use OpenAI to transcribe.')
+    const files = await speechFiles(blob)
+    if (forced && files.length > 1)
+      throw Error('Use an MP3 under 3.9 MB or shorten the recording for forced alignment.')
+    const transcript = [],
+      spoken = []
+    for (const [i, { file, offset }] of files.entries()) {
+      checkSource()
+      button.textContent =
+        files.length > 1 ? 'Aligning ' + (i + 1) + ' / ' + files.length + '…' : 'Aligning…'
+      const form = uploadAudio(file, 'audio')
+      if (forced) form.append('text', script)
+      else if (language) form.append('language', language)
+      const result = await (await api(forced ? 'align?provider=elevenlabs' : 'align', form)).json()
+      const words = cleanWords(result.words, (files[i + 1]?.offset ?? s.audioDuration) - offset)
+      if (!words.length) throw Error('No speech timings returned. Check the recording and language.')
+      transcript.push(result.text)
+      for (const w of words) spoken.push({ ...w, start: w.start + offset, end: w.end + offset })
+    }
+    checkSource()
+    const preserve = mode !== 'spoken' && !!script.trim()
+    const narration = preserve ? script : transcript.join(' ').trim()
+    let words = spoken,
+      coverage = 1
+    if (preserve) ({ words, coverage } = matchScript(script, spoken, s.audioDuration))
+    else {
+      // Include the transcript's punctuation when its tokenization matches.
+      try {
+        words = matchScript(narration, spoken, s.audioDuration).words
+      } catch {}
+    }
+    change(() => {
+      s.narration = narration
+      s.words = words
+      delete s.timingOffset
+      if (syncReveals) {
+        delete s.marks
+        delete s.fixedMarks
+      }
+      if (!preserve) delete s.anchors
+      if (slide() === s) time = 0
+    })
+    feedback(
+      preserve
+        ? 'Script kept. ' +
+            Math.round(coverage * 100) +
+            '% of script words matched.' +
+            (coverage < 1 ? ' Review estimated timings for unmatched words.' : '')
+        : 'Transcript and word timings saved.',
+    )
+  } catch (error) {
+    feedback(error.message, true)
+  } finally {
+    aligning.delete(s)
+    button.innerHTML = label
+    audioControls()
+  }
+}
+$('align').onclick = () => alignRecording(false)
+$('syncSpeech').onclick = () => alignRecording(true)
 const animationProvider = $('animationProvider')
 const preference = 'ledmi.animationProvider'
 function updateProvider() {

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { demo, validate, parseFile, locate, caption, decodeAudio, applyScript } from '../lesson.js'
 import { cleanScene, infer } from '../animation.js'
+import { cleanWords, matchScript } from '../alignment.js'
+import { wav } from '../audio-tools.js'
 import { timeline, continueSlide, picture, schedule } from '../story.js'
 import { bstExample, mathExample } from '../examples.js'
 import { enabled, revealTimes, shownStep, fade, audioHint } from '../reveals.js'
@@ -81,6 +83,90 @@ function response() {
   }
 }
 const request = { headers: { authorization: 'Bearer test-token' }, method: 'POST' }
+test('align existing narration against actual word times, preserving names, punctuation and repeated words', () => {
+  const spoken = ['Start', 'at', 'the', 'route', 'left', 'then', 'left', 'again'].map((word, i) => ({
+    word,
+    start: i + 1,
+    end: i + 1.45,
+  }))
+  const script = 'Start at the root. Left, then left again!'
+  const { words, coverage } = matchScript(script, spoken, 9)
+  assert.equal(coverage, 7 / 8)
+  assert.equal(words.map((w) => w.word).join(' '), script)
+  assert.equal(words[3].start, 4)
+  assert.equal(words[6].start, 7)
+  const s = { words, duration: 10, narration: script, timingOffset: -0.2 }
+  assert.deepEqual(caption(s, 0.5), [])
+  assert.equal(caption(s, 0.95)[0].active, true)
+  assert.equal(schedule(s, [{ phrase: 'Left' }, { phrase: 'left' }])[1].time, 6.8)
+  assert.throws(() => matchScript('Unrelated script', spoken, 10), /Too few/)
+  assert.throws(() => matchScript(script, [], 10), /No usable/)
+})
+test('alignment normalizes Arabic marks and accents and interpolates missing words', () => {
+  const words = [
+    { word: 'إلى', start: 0.5, end: 1 },
+    { word: '3', start: 3, end: 4 },
+    { word: 'ecole', start: 4, end: 5 },
+  ]
+  const result = matchScript('إِلَى الرقم ٣ école', words, 6)
+  assert.equal(result.coverage, 0.75)
+  assert.deepEqual(result.words[1], { word: 'الرقم', start: 1, end: 3 })
+  assert.deepEqual(
+    cleanWords([null, { word: '', start: 0, end: 1 }, { word: 'ok', start: 1, end: 5 }], 3),
+    [{ word: 'ok', start: 1, end: 3 }],
+  )
+})
+test('PCM audio keeps sample count, duration and clipping bounds', async () => {
+  const data = wav(new Float32Array([-2, 0, 2]), 48000)
+  const v = new DataView(await data.arrayBuffer())
+  assert.equal(data.type, 'audio/wav')
+  assert.equal(data.size, 50)
+  assert.equal(v.getUint32(24, true), 48000)
+  assert.equal(v.getUint32(40, true), 6)
+  assert.equal(v.getInt16(44, true), -32768)
+  assert.equal(v.getInt16(48, true), 32767)
+})
+test('alignment validates word output and isolates OpenAI audio from ElevenLabs script requests', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.OPENAI_API_KEY = 'openai-test'
+  process.env.ELEVENLABS_API_KEY = 'eleven-test'
+  const send = async (provider, language = 'fr') => {
+    const form = new FormData()
+    form.append('audio', wav(new Float32Array(1600), 16000), 'clip.wav')
+    form.append('language', language)
+    form.append('text', 'Bonjour')
+    const data = new Response(form)
+    const stream = Readable.from([Buffer.from(await data.arrayBuffer())])
+    const req = Object.assign(stream, {
+      ...request,
+      query: { provider },
+      headers: { ...request.headers, 'content-type': data.headers.get('content-type') },
+    })
+    const res = response()
+    await align(req, res)
+    return res
+  }
+  let result = { text: 'Bonjour', words: [{ word: ' Bonjour', start: 0.1, end: 0.4 }] }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(result))
+  const open = await send('openai')
+  assert.equal(open.payload.words[0].word, 'Bonjour')
+  const [url, first] = fetch.mock.calls[0].arguments
+  assert.match(url, /api\.openai\.com/)
+  assert.equal(first.body.get('language'), 'fr')
+  assert.equal(first.body.get('timestamp_granularities[]'), 'word')
+  assert.equal(first.body.has('text'), false)
+  result = { words: [{ text: 'Bonjour', start: 0.1, end: 0.4, loss: 0.2 }] }
+  assert.deepEqual((await send('elevenlabs')).payload, open.payload)
+  const [other, second] = fetch.mock.calls[1].arguments
+  assert.equal(other, 'https://api.elevenlabs.io/v1/forced-alignment')
+  assert.equal(second.headers['xi-api-key'], 'eleven-test')
+  assert.equal(second.body.get('text'), 'Bonjour')
+  assert.equal(second.headers.Authorization, undefined)
+  result = { text: 'No timestamps' }
+  assert.equal((await send('openai')).code, 422)
+  assert.equal((await send('openai', 'no-such-language')).code, 400)
+  assert.equal(fetch.mock.callCount(), 3)
+})
 const animationRequest = {
   ...request,
   body: { title: 'How search works', narration: 'Find matching documents.' },

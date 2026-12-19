@@ -28,10 +28,18 @@ The importer groups paragraphs, shapes and pictures into up to ten reveal steps 
 - Use the file-plus button for a new lesson, or import a JSON lesson or Jupyter notebook. Code cells become slides and are displayed as text. The editor never executes notebook code.
 - Click the header title to rename a lesson. Use **+** to add a slide and the **Slide editor** menu to duplicate, move or delete it. Undo and redo retain up to 40 edit groups during the session.
 - Edit the title, duration, code and narration directly. Choose a template and expand its edit panel to change labels or values. **Auto** infers a local template. **Auto-animate all slides** replaces every slide's scene. Review example values and AI output for correctness.
-- Attach or record audio using HTTPS or localhost. Audio sets the default duration. Captions are estimated from narration unless you align recorded words. **Voice → Transcribe & align** replaces narration with a transcript. Editing the script clears word timings. Edit code cues in JSON as seconds from slide start and one-based line numbers.
+- Attach or record audio using HTTPS or localhost. Audio sets the default duration. Captions are estimated from narration until you align recorded words. Edit code cues in JSON as seconds from slide start and one-based line numbers.
 - Use **Present** to play from the selected position in fullscreen. Space controls playback outside editing fields and buttons. Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo outside text fields.
 - **Export → Lesson with audio** creates a portable JSON file with embedded audio. **Lesson JSON only** excludes recordings. **Slide audio** exports the selected track. The editor does not render MP4.
 - Applied changes save to a single draft in IndexedDB, including narration audio. Drafts are local to a browser profile and origin. Other users of that profile can access them. Clearing site data, storage eviction or replacing the draft can remove work. Export backups, especially before starting a new lesson or changing devices. Unapplied JSON edits are temporary. Applying JSON detaches audio and can be undone.
+
+## Clean up audio and align speech
+
+- Select **Reduce noise after recording or upload** before using the microphone or choosing a file. For existing tracks, use **Voice → Reduce background noise**. The browser runs RNNoise locally and saves a mono WAV copy. Noise reduction may soften quiet sounds. **Restore original audio** recovers the original in this browser draft. Audio exports include only the selected version. License notices are in `noise-licenses.txt`.
+- **OpenAI · Keep my script** transcribes the recording and matches spoken words to your narration locally. Select the spoken language when automatic detection is inaccurate. Unmatched words receive estimated times. Very weak matches leave your script and timings unchanged. **Use spoken transcript** replaces the script. Blank scripts use the transcript automatically.
+- **ElevenLabs · Forced alignment** sends both audio and the existing script to ElevenLabs. Use it for a close reading of your script. It requires access to forced alignment and a single upload under the size limit. Neither provider is tried automatically after an error.
+- Use **Caption and cue offset** to adjust timing without another paid request. Small script corrections retain matching timestamps. Large rewrites require a new alignment. Voice alignment leaves manual PowerPoint marks in place. **Sync to recorded words** explicitly replaces those marks.
+- For transcription, large uploads are converted locally to mono speech audio. Long recordings may require several sequential OpenAI requests, each billable. Playback and exported audio keep their full duration.
 
 ## Animate code, diagrams and math
 

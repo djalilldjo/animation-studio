@@ -100,7 +100,14 @@ export function cleanStory(scene) {
 }
 
 export function wordTrack(s) {
-  if (s.words?.length) return s.words
+  if (s.words?.length) {
+    if (!s.timingOffset) return s.words
+    return s.words.map((w) => ({
+      ...w,
+      start: Math.max(0, w.start + s.timingOffset),
+      end: Math.max(0, w.end + s.timingOffset),
+    }))
+  }
   return s.narration
     .trim()
     .split(/\s+/)
