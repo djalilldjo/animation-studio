@@ -135,6 +135,10 @@
               <input id="audioFile" type="file" accept="audio/*" hidden />
               <button class="outline" id="record"><i data-icon="mic"></i>Record</button>
             </div>
+            <div id="recordSteps" hidden>
+              <span id="recordStep"></span>
+              <button class="primary" id="nextReveal">Next reveal</button>
+            </div>
             <textarea
               id="narration"
               rows="3"
@@ -190,8 +194,30 @@
             /><span>sec</span>
             <button id="plus" aria-label="Increase duration"><i data-icon="plus"></i></button>
           </div>
-          <small id="locked" hidden>Duration follows the attached audio.</small>
+          <small id="locked" hidden></small>
+          <button class="link" id="fitAudio" hidden>Fit to recording</button>
           <section id="powerPanel" hidden>
+            <hr />
+            <div class="heading">
+              <h3>Step by step</h3>
+              <label class="check"><input id="revealOn" type="checkbox" />Animate</label>
+            </div>
+            <small id="revealHint"></small>
+            <button class="outline wide" id="upgradeDeck" hidden>Load original PPTX for reveals</button>
+            <input type="file" accept=".pptx" id="originalDeck" hidden />
+            <div id="revealEditor">
+              <div id="revealRows"></div>
+              <button id="autoTimes" class="link">Reset to automatic timing</button>
+              <button id="syncSpeech" class="outline wide" hidden>Sync to recorded words</button>
+              <small id="syncNote" hidden
+                >Uses paid OpenAI transcription. Replaces manual times and keeps your written
+                script.</small
+              >
+              <p>
+                Click a step to preview it. Set seconds here or press Next reveal as you record. Without
+                marks, playback uses estimated times.
+              </p>
+            </div>
             <hr />
             <h3>PowerPoint narration</h3>
             <p id="deckCount"></p>

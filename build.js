@@ -8,6 +8,7 @@ for (const name of [
   'studio.js',
   'animation.js',
   'story.js',
+  'reveals.js',
   'examples.js',
   'lesson.js',
   'mark.svg',

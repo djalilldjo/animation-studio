@@ -1,4 +1,5 @@
 import { cleanScene, infer } from './animation.js'
+import { validateFrames } from './reveals.js'
 import { wordTrack, cleanStep } from './story.js'
 export const demo = {
   title: 'NVIDIA RAG: Embeddings and Vector Search',
@@ -76,6 +77,8 @@ export function validate(input) {
     )
       fail('word timings')
     const copy = { ...s }
+    if (s.audioDuration != null && (!Number.isFinite(s.audioDuration) || s.audioDuration <= 0))
+      fail('recording duration')
     if (s.powerpoint != null) {
       const { id, content, image } = s.powerpoint
       if (
@@ -87,6 +90,21 @@ export function validate(input) {
       )
         fail('PowerPoint preview')
       copy.powerpoint = { id, content, image }
+      if (s.powerpoint.frames) copy.powerpoint.frames = validateFrames(s.powerpoint.frames)
+      if (
+        s.anchors != null &&
+        (!Array.isArray(s.anchors) ||
+          s.anchors.length > 10 ||
+          s.anchors.some((a) => typeof a !== 'string'))
+      )
+        fail('reveal phrases')
+      if (
+        s.marks != null &&
+        (!Array.isArray(s.marks) ||
+          s.marks.length > 10 ||
+          s.marks.some((t) => t != null && (!Number.isFinite(t) || t < 0)))
+      )
+        fail('reveal times')
     }
     if (s.cues) copy.cues = s.cues.map(cleanStep)
     if (s.animation) copy.animation = cleanScene(s.animation)
@@ -112,6 +130,7 @@ export function parseFile(data, name) {
   return validate(data)
 }
 export function caption(s, time) {
+  if (s.audioDuration && time >= s.audioDuration) return []
   const words = wordTrack(s)
   const pos = Math.max(
     0,

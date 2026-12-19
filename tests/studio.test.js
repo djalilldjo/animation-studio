@@ -5,6 +5,7 @@ import { demo, validate, parseFile, locate, caption, decodeAudio } from '../less
 import { cleanScene, infer } from '../animation.js'
 import { timeline, continueSlide, picture, schedule } from '../story.js'
 import { bstExample, mathExample } from '../examples.js'
+import { enabled, revealTimes, shownStep, fade, audioHint } from '../reveals.js'
 import voice from '../api/voice.js'
 import voices from '../api/voices.js'
 import animate from '../api/animate.js'
@@ -94,6 +95,92 @@ test('PowerPoint previews round trip as JPEG data and reject external media', ()
   assert.deepEqual(validate({ slides: [slide] }).slides[0].powerpoint, powerpoint)
   powerpoint.image = 'https://example.org/preview.jpg'
   assert.throws(() => validate({ slides: [slide] }), /PowerPoint preview/)
+})
+test('slide reveals follow voice alignment and manual marks, including reverse seeks', () => {
+  const s = {
+    duration: 15,
+    audioDuration: 10,
+    narration: 'Begin now. Turn left. Stop here.',
+    powerpoint: { frames: [{ label: 'Search' }, { label: 'Branch' }, { label: 'Diagram' }] },
+    anchors: ['Begin now', 'Turn left', 'Stop here'],
+  }
+  assert.ok(enabled(s))
+  assert.deepEqual(revealTimes(s), [0, 10 / 3, 20 / 3])
+  s.words = ['Begin', 'now', 'Turn', 'left', 'Stop', 'here'].map((word, i) => ({
+    word,
+    start: [0.5, 1, 4, 5, 8, 9][i],
+    end: i + 1,
+  }))
+  assert.deepEqual(revealTimes(s), [0, 4, 8])
+  s.marks = [0, 2.15, 7]
+  const times = revealTimes(s)
+  assert.deepEqual(times, [0, 2.15, 7])
+  assert.equal(shownStep(times, 8), 2)
+  assert.equal(shownStep(times, 1), 0)
+  assert.equal(shownStep(times, 2.15), 1)
+  assert.ok(fade(times, 1, 2.3) > 0 && fade(times, 1, 2.3) < 1)
+  assert.deepEqual(caption(s, 12), [])
+  assert.match(audioHint(s), /silence/)
+  s.duration = 5
+  assert.deepEqual(revealTimes(s), [0, 2.15, 5])
+  assert.match(audioHint(s), /cut/)
+  s.duration = 10
+  assert.deepEqual(revealTimes(s), times)
+  s.revealEnabled = false
+  assert.equal(enabled(s), false)
+})
+test('PowerPoint layer validation rejects URLs and out-of-bounds patches', () => {
+  const patch = {
+    label: 'Triangle',
+    patch: 'data:image/webp;base64,AQID',
+    x: 0.2,
+    y: 0.1,
+    w: 0.4,
+    h: 0.5,
+  }
+  const s = {
+    title: 'Math',
+    duration: 9,
+    narration: '',
+    powerpoint: {
+      id: 'a',
+      content: 'Area',
+      image: 'data:image/jpeg;base64,AQID',
+      frames: [{ label: 'Area' }, patch],
+    },
+  }
+  assert.deepEqual(validate({ slides: [s] }).slides, [s])
+  patch.x = 0.9
+  assert.throws(() => validate({ slides: [s] }), /reveal/)
+  patch.x = 0.2
+  patch.patch = 'https://example.org/patch'
+  assert.throws(() => validate({ slides: [s] }), /reveal/)
+})
+test('AI teaching sections produce editable narration with ordered spoken anchors', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.NVIDIA_API_KEY = 'fixture'
+  const sections = ['Why is searching fast?', 'Each comparison rules out a branch.']
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ choices: [{ message: { content: JSON.stringify({ sections }) } }] }),
+  )
+  const res = response()
+  const body = {
+    mode: 'script',
+    provider: 'nvidia',
+    title: 'Search',
+    content: 'Compare keys',
+    position: 1,
+    points: ['Search', 'Compare keys'],
+  }
+  await animate({ ...request, body }, res)
+  assert.deepEqual(res.payload, {
+    narration: sections.join('\n\n'),
+    anchors: [sections[0], 'Each comparison rules out'],
+  })
+  const bad = response()
+  await animate({ ...request, body: { ...body, points: [null] } }, bad)
+  assert.equal(bad.code, 400)
+  assert.equal(fetch.mock.callCount(), 1)
 })
 test('script generation limits image sharing to OpenAI and only returns spoken text', async (t) => {
   process.env.STUDIO_TOKEN = 'test-token'

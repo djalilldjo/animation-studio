@@ -769,6 +769,48 @@ p {
 #powerPanel p {
   font-size: 12px;
 }
+#recordSteps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px;
+  margin-top: 8px;
+  background: var(--tint);
+  border-radius: 10px;
+  font-size: 13px;
+}
+#recordStep,
+#revealRows button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#revealRows {
+  margin: 10px 0 4px;
+}
+#revealRows .cueRow {
+  grid-template-columns: minmax(0, 1fr) 64px auto;
+  gap: 4px;
+  padding: 4px;
+}
+#revealRows button {
+  font-size: 12px;
+}
+#revealRows input[type='number'] {
+  padding: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+#powerPanel .heading .check {
+  margin: 0;
+}
+#powerPanel small,
+#locked {
+  line-height: 1.5;
+  margin-top: 6px;
+  display: block;
+}
 #powerPanel #deckCount {
   color: var(--accent);
   font-weight: 600;

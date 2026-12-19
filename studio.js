@@ -1,6 +1,7 @@
 import { icon, templates } from './icons.js'
 import { paint, infer, cleanScene } from './animation.js'
 import { timeline, schedule, continueSlide } from './story.js'
+import { audioHint, enabled, fade, parts, revealTimes, shownStep } from './reveals.js'
 import { bstExample, mathExample } from './examples.js'
 import { demo, validate, parseFile, locate, caption, draft, encodeAudio, decodeAudio } from './lesson.js'
 
@@ -45,10 +46,14 @@ function editableLesson() {
 }
 function restorePictures(data) {
   const images = new Map(
-    lesson.slides.filter((s) => s.powerpoint).map((s) => [s.powerpoint.id, s.powerpoint.image]),
+    lesson.slides.filter((s) => s.powerpoint).map((s) => [s.powerpoint.id, s.powerpoint]),
   )
   for (const s of data.slides ?? [])
-    if (s?.powerpoint && !s.powerpoint.image) s.powerpoint.image = images.get(s.powerpoint.id)
+    if (s?.powerpoint && !s.powerpoint.image) {
+      const original = images.get(s.powerpoint.id)
+      s.powerpoint.image = original?.image
+      if (original?.frames) s.powerpoint.frames = original.frames
+    }
   return data
 }
 function historySnapshot() {
@@ -81,6 +86,7 @@ document.addEventListener('focusout', () => (editing = null))
 function restore(data) {
   lesson = validate(data.lesson)
   tracks = data.tracks
+  setAudioLengths()
   select(data.index)
 }
 function historyStep(from, to) {
@@ -109,7 +115,14 @@ function load(data, media = data.slides.map(() => null)) {
   structure(() => {
     lesson = data
     tracks = media
+    setAudioLengths()
     return 0
+  })
+}
+function setAudioLengths() {
+  lesson.slides.forEach((s, i) => {
+    if (tracks[i]) s.audioDuration ??= s.duration
+    else delete s.audioDuration
   })
 }
 function startLesson() {
@@ -130,7 +143,10 @@ canvas.height = 1080
 canvas.setAttribute('role', 'img')
 $('visual').append(canvas)
 const slidePicture = el('img')
-let currentImage
+let currentImage,
+  tiles = [],
+  times = [],
+  lastReveal
 $('visual').append(slidePicture)
 function chapter(s, i) {
   const b = el('button', null, 'chapter')
@@ -159,19 +175,30 @@ function sync(field) {
   const s = slide(),
     hasAudio = !!tracks[index]
   track = timeline(s)
+  $('recordSteps').hidden = live?.slide !== s
   $('powerPanel').hidden = !s.powerpoint
   $('normalPanel').hidden = !!s.powerpoint
-  slidePicture.hidden = !s.powerpoint
+  slidePicture.hidden = !s.powerpoint || enabled(s)
   $('narration').rows = s.powerpoint ? 6 : 3
-  canvas.hidden = !!s.powerpoint
+  canvas.hidden = !!s.powerpoint && !enabled(s)
   if (s.powerpoint) {
-    if (currentImage !== s.powerpoint.image) {
+    if (currentImage !== s.powerpoint.image || tiles.length !== (s.powerpoint.frames?.length || 0)) {
+      slidePicture.onload = () => drawReveals(true)
       slidePicture.src = s.powerpoint.image
       currentImage = s.powerpoint.image
+      tiles = (s.powerpoint.frames || []).map((part, i) => {
+        if (!i) return null
+        const img = new Image()
+        img.onload = () => drawReveals(true)
+        img.src = part.patch
+        return img
+      })
     }
     slidePicture.alt = s.powerpoint.content || s.title
     if (field !== 'slideContent') $('slideContent').value = s.powerpoint.content
     deckControls()
+    times = revealTimes(s)
+    revealEditor(s)
   }
   cueEditor(s)
   if (field !== 'example') $('example').value = s.example || ''
@@ -194,12 +221,12 @@ function sync(field) {
   $('audioState').textContent = hasAudio ? 'Audio attached' : ''
   $('audioInfo').textContent = hasAudio
     ? 'Audio attached · ' +
-      format(s.duration) +
+      format(s.audioDuration) +
       (s.words?.length ? ' · Aligned' : ' · Estimated captions')
     : 'Use Upload audio or Record in Narration, or generate a voice below.'
-  for (const id of ['minus', 'plus', 'duration']) $(id).disabled = hasAudio
   for (const id of ['align', 'detach', 'clone', 'exportAudio']) $(id).disabled = !hasAudio
-  $('locked').hidden = !hasAudio
+  $('locked').hidden = $('fitAudio').hidden = !hasAudio
+  if (hasAudio) $('locked').textContent = audioHint(s)
   $('undo').disabled = !undo.length
   $('redo').disabled = !redo.length
   $('delete').disabled = lesson.slides.length === 1
@@ -221,8 +248,132 @@ let time = 0,
   run = 0,
   lastCaption
 const audio = new Audio()
+let live
+function drawReveals(force = false) {
+  const s = slide()
+  if (!enabled(s)) return
+  if (
+    !slidePicture.naturalWidth ||
+    !slidePicture.complete ||
+    tiles.some((tile) => tile && !tile.complete)
+  ) {
+    if (force) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height)
+    return
+  }
+  const manual = live?.slide === s
+  const step = manual ? live.marks.length - 1 : shownStep(times, time)
+  const progress = manual || step <= 0 || time >= duration() ? 1 : fade(times, step, time)
+  const key = step + '-' + progress
+  if (!force && lastReveal === key) return
+  lastReveal = key
+  const ctx = canvas.getContext('2d')
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.fillStyle = '#0b0d22'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  const scale = Math.min(
+    canvas.width / slidePicture.naturalWidth,
+    canvas.height / slidePicture.naturalHeight,
+  )
+  const w = slidePicture.naturalWidth * scale,
+    h = slidePicture.naturalHeight * scale
+  const x = (canvas.width - w) / 2,
+    y = (canvas.height - h) / 2
+  const frames = s.powerpoint.frames
+  ctx.save()
+  if (!frames?.length) {
+    ctx.beginPath()
+    ctx.rect(x, y, w, (h * (step + progress)) / times.length)
+    ctx.clip()
+  }
+  ctx.drawImage(slidePicture, x, y, w, h)
+  for (let i = tiles.length - 1; i >= Math.max(1, step); i--) {
+    const tile = tiles[i]
+    if (!tile.naturalWidth) continue
+    const f = frames[i]
+    ctx.globalAlpha = i === step ? 1 - progress : 1
+    ctx.drawImage(tile, x + f.x * w, y + f.y * h, f.w * w, f.h * h)
+  }
+  ctx.restore()
+  canvas.setAttribute(
+    'aria-label',
+    s.title +
+      ' · ' +
+      parts(s)
+        .slice(0, step + 1)
+        .map((p) => p.label)
+        .join(' · '),
+  )
+  for (const [i, row] of Array.from($('revealRows').children).entries())
+    row.setAttribute('aria-current', String(i === step))
+}
+function revealEditor(s) {
+  $('revealOn').checked = enabled(s)
+  $('revealEditor').hidden = !enabled(s)
+  $('syncSpeech').hidden = $('syncNote').hidden = !tracks[index]
+  const mode = s.marks?.length
+    ? 'Manual times'
+    : s.words?.length
+      ? 'Aligned to voice'
+      : s.narration.trim()
+        ? 'Estimated from script'
+        : 'Even timing'
+  $('upgradeDeck').hidden = !!s.powerpoint.frames
+  $('revealHint').textContent = s.powerpoint.frames?.length
+    ? parts(s).length + ' steps · ' + mode
+    : 'Flat preview · Reveal in three bands, or import the original PPTX again for separate objects.'
+  const list = $('revealRows')
+  list.replaceChildren()
+  parts(s).forEach((p, i) => {
+    const row = el('div', null, 'cueRow')
+    const jump = el('button', i + 1 + '. ' + p.label)
+    jump.title = 'Preview ' + p.label
+    jump.onclick = () => {
+      pause()
+      time = Math.min(
+        duration(),
+        times[i] + Math.min(0.34, ((times[i + 1] ?? duration()) - times[i]) * 0.9),
+      )
+      render(true)
+    }
+    const when = el('input')
+    when.type = 'number'
+    when.setAttribute('aria-label', 'Reveal ' + (i + 1) + ' in seconds')
+    when.min = 0
+    when.step = 'any'
+    when.max = s.duration
+    when.disabled = i === 0
+    when.value = Number(times[i].toFixed(2))
+    when.onchange = () => {
+      const v = when.valueAsNumber
+      if (!Number.isFinite(v) || v < times[i - 1] || v > (times[i + 1] ?? s.duration)) {
+        when.value = Number(times[i].toFixed(2))
+        return status('Keep reveal times in order and within the slide.')
+      }
+      change(() => {
+        s.marks = times.slice()
+        s.marks[i] = v
+        s.fixedMarks = true
+      })
+      jump.click()
+    }
+    row.append(jump, when, el('span', 'sec'))
+    list.append(row)
+  })
+}
+$('revealOn').onchange = () =>
+  change(() => {
+    slide().revealEnabled = $('revealOn').checked
+    time = 0
+  })
+$('autoTimes').onclick = () =>
+  change(() => {
+    delete slide().marks
+    delete slide().fixedMarks
+    time = 0
+  })
 function render(rebuild = false) {
   const s = slide()
+  if (enabled(s)) drawReveals(rebuild)
   if (!s.powerpoint && (rebuild || s.animation || s.code || s.text || s.cues))
     paint(canvas, s, index, time, track)
   const active =
@@ -282,7 +433,7 @@ async function play() {
   playing = true
   $('play').innerHTML = icon('pause')
   $('play').setAttribute('aria-label', 'Pause')
-  if (tracks[index]) {
+  if (tracks[index] && time < slide().audioDuration) {
     try {
       audio.currentTime = time
       audio.playbackRate = +$('speed').value
@@ -305,9 +456,11 @@ function tick(now) {
     frame = requestAnimationFrame(tick)
     return
   }
-  time = tracks[index] ? audio.currentTime : time + ((now - last) / 1000) * +$('speed').value
+  const elapsed = ((now - last) / 1000) * +$('speed').value
+  if (tracks[index] && time < slide().audioDuration && !audio.ended) time = audio.currentTime
+  else time = (tracks[index] ? Math.max(time, slide().audioDuration) : time) + elapsed
   last = now
-  if (time >= duration() || (tracks[index] && audio.ended)) {
+  if (time >= duration()) {
     if (index < lesson.slides.length - 1) {
       select(index + 1)
       play()
@@ -329,7 +482,13 @@ $('seek').oninput = () => {
     if (resume && time < duration()) play()
   } else {
     time = pos.time
-    if (tracks[index]) audio.currentTime = time
+    if (tracks[index]) {
+      if (time >= slide().audioDuration) audio.pause()
+      else if (resume && audio.paused) {
+        pause()
+        play()
+      } else audio.currentTime = time
+    }
     last = performance.now()
     render()
   }
@@ -398,13 +557,24 @@ $('codeFile').onchange = async (e) => {
     status(error.message)
   }
 }
+function editDuration(seconds, field) {
+  change(() => {
+    slide().duration = seconds
+    slide().manualDuration = true
+  }, field)
+}
+$('fitAudio').onclick = () =>
+  change(() => {
+    slide().duration = slide().audioDuration
+    delete slide().manualDuration
+  })
 $('duration').oninput = () => {
   const n = $('duration').valueAsNumber
-  if (Number.isFinite(n) && n >= 0.1) change(() => (slide().duration = n), 'duration')
+  if (Number.isFinite(n) && n >= 0.1) editDuration(n, 'duration')
 }
 $('duration').onchange = () => ($('duration').value = duration())
-$('minus').onclick = () => change(() => (slide().duration = Math.max(0.1, duration() - 1)))
-$('plus').onclick = () => change(() => (slide().duration = duration() + 1))
+$('minus').onclick = () => editDuration(Math.max(0.1, duration() - 1))
+$('plus').onclick = () => editDuration(duration() + 1)
 function insert(duplicate) {
   structure(() => {
     const s = duplicate
@@ -803,6 +973,51 @@ $('bundle').onclick = async () => {
     status('Audio export failed. Export the lesson and audio separately.')
   }
 }
+async function openDeck(file) {
+  const before = revision
+  $('importBtn').disabled = $('upgradeDeck').disabled = true
+  status('Loading the PowerPoint reader… The first import may take a minute.', true)
+  try {
+    const { readPowerPoint } = await import('./pptx-bundle.js').catch(() => {
+      throw Error('Could not load the PowerPoint reader. Check your connection and try again.')
+    })
+    const deck = await readPowerPoint(file, (i, n) =>
+      status('Reading PowerPoint slide ' + i + ' of ' + n + '…', true),
+    )
+    if (before !== revision || recording)
+      throw Error('Lesson changed while opening the presentation. Import again when ready.')
+    return validate(deck)
+  } finally {
+    $('importBtn').disabled = $('upgradeDeck').disabled = false
+  }
+}
+$('upgradeDeck').onclick = () => $('originalDeck').click()
+$('originalDeck').onchange = async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    const deck = await openDeck(file)
+    const originals = lesson.slides.filter((s) => s.powerpoint)
+    if (
+      originals.length !== deck.slides.length ||
+      originals.some((s, i) => s.powerpoint.content !== deck.slides[i].powerpoint.content)
+    )
+      throw Error('The deck does not match the current slide text and order. Your lesson is unchanged.')
+    change(() => {
+      originals.forEach((s, i) => {
+        s.powerpoint = deck.slides[i].powerpoint
+        delete s.revealEnabled
+        delete s.marks
+        delete s.fixedMarks
+      })
+      time = 0
+    })
+    status('PowerPoint previews updated. Scripts, recordings and durations kept.')
+  } catch (error) {
+    status(error.message)
+  }
+}
 $('importBtn').onclick = () => $('import').click()
 $('import').onchange = async (e) => {
   const file = e.target.files[0]
@@ -810,23 +1025,13 @@ $('import').onchange = async (e) => {
   if (!file) return
   try {
     if (/\.pptx$/i.test(file.name)) {
-      const before = revision
-      $('importBtn').disabled = true
-      status('Loading the PowerPoint reader… The first import may take a minute.', true)
-      const { readPowerPoint } = await import('./pptx-bundle.js').catch(() => {
-        throw Error('Could not load the PowerPoint reader. Check your connection and try again.')
-      })
-      const deck = await readPowerPoint(file, (i, n) =>
-        status('Reading PowerPoint slide ' + i + ' of ' + n + '…', true),
-      )
-      if (before !== revision || recording)
-        throw Error('Lesson changed while opening the presentation. Import again when ready.')
+      const deck = await openDeck(file)
       jsonDirty = false
       $('scriptProgress').textContent = ''
       $('scriptProvider').value = animationProvider.value
       $('includeImage').checked = false
       $('scriptProvider').onchange()
-      load(validate(deck))
+      load(deck)
       $('tabs').firstElementChild.click()
       $('content').parentElement.scrollTop = 0
       status(
@@ -852,7 +1057,7 @@ function target(s) {
   if (i < 0) throw Error('The original slide was replaced. Try again.')
   return i
 }
-async function attach(s, blob) {
+async function attach(s, blob, marks) {
   const probe = new Audio(),
     src = URL.createObjectURL(blob)
   try {
@@ -880,11 +1085,20 @@ async function attach(s, blob) {
     const i = target(s)
     structure(() => {
       tracks[i] = blob
-      s.duration = probe.duration
+      s.audioDuration = probe.duration
+      if (!s.manualDuration) s.duration = probe.duration
+      if (marks?.length > 1) {
+        s.marks = marks
+        delete s.fixedMarks
+      } else if (!s.fixedMarks) delete s.marks
       delete s.words
       return index
     })
-    status('Audio attached to slide ' + (i + 1) + '. Use Voice to align captions.')
+    status(
+      'Audio attached to slide ' +
+        (i + 1) +
+        (marks?.length > 1 ? ' with your reveal times.' : '. Use Voice to align captions.'),
+    )
   } finally {
     URL.revokeObjectURL(src)
   }
@@ -892,6 +1106,7 @@ async function attach(s, blob) {
 $('detach').onclick = () =>
   structure(() => {
     tracks[index] = null
+    delete slide().audioDuration
     delete slide().words
     return index
   })
@@ -907,13 +1122,36 @@ $('audioFile').onchange = async (e) => {
     }
 }
 let recorder
+function updateLive() {
+  const steps = parts(live.slide),
+    next = live.marks.length
+  $('recordStep').textContent =
+    next +
+    ' / ' +
+    steps.length +
+    ' · ' +
+    (steps[next] ? 'Next: ' + steps[next].label : 'All steps shown')
+  $('nextReveal').disabled = next === steps.length
+  drawReveals(true)
+}
+$('nextReveal').onclick = () => {
+  if (!live || live.slide !== slide()) return
+  live.marks.push((performance.now() - live.start) / 1000)
+  updateLive()
+}
 function stopRecording() {
   recording = false
+  live = null
+  $('recordSteps').hidden = true
+  $('revealOn').disabled = false
+  $('record').disabled = false
+  render(true)
   $('record').classList.remove('recording')
   $('record').innerHTML = icon('mic') + 'Record'
 }
 $('record').onclick = async () => {
   if (recording) {
+    $('record').disabled = true
     recorder.stop()
     return
   }
@@ -931,15 +1169,24 @@ $('record').onclick = async () => {
     rec.ondataavailable = (e) => parts.push(e.data)
     rec.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop())
+      const marks = live?.marks
       stopRecording()
       try {
-        await attach(s, new Blob(parts, { type: rec.mimeType }))
+        await attach(s, new Blob(parts, { type: rec.mimeType }), marks)
       } catch (e) {
         status(e.message)
       }
     }
     rec.start()
     recording = true
+    if (enabled(s)) {
+      live = { slide: s, start: performance.now(), marks: [0] }
+      $('revealOn').disabled = true
+      $('recordSteps').hidden = false
+      time = 0
+      render(true)
+      updateLive()
+    }
     $('record').classList.add('recording')
     $('record').innerHTML = icon('mic') + 'Stop'
   } catch (e) {
@@ -1000,7 +1247,7 @@ $('useText').onclick = () => change(() => applyScript(slide(), slide().powerpoin
 function applyScript(s, script) {
   s.narration = script
   delete s.words
-  s.duration = Math.max(5, Math.ceil(script.split(/\s+/).length / 2.3))
+  if (!s.manualDuration) s.duration = Math.max(5, Math.ceil(script.split(/\s+/).length / 2.3))
 }
 $('stopScripts').onclick = () => {
   stopScripts = true
@@ -1034,6 +1281,12 @@ async function writeScripts(single) {
       progress.textContent =
         'Writing slide ' + position + ' · ' + done + ' of ' + queue.length + ' scripts saved'
       const body = { mode: 'script', provider, language, position, title: s.title, content }
+      if (s.powerpoint.frames?.length)
+        body.points = s.powerpoint.frames.map((p) =>
+          content.includes(p.label) || ['Picture', 'Diagram'].includes(p.label)
+            ? p.label
+            : 'Visual step',
+        )
       if (withImage) body.image = image
       const data = await (await api('animate', body)).json()
       if (typeof data.narration !== 'string' || !data.narration.trim())
@@ -1046,6 +1299,8 @@ async function writeScripts(single) {
       // Do not interrupt an author editing or recording another slide.
       remember()
       applyScript(s, data.narration.trim())
+      if (data.anchors?.length === body.points?.length && data.anchors) s.anchors = data.anchors
+      else delete s.anchors
       if (index === current) {
         pause()
         time = 0
@@ -1189,6 +1444,20 @@ provider('align', async (s, blob) => {
   change(() => Object.assign(s, next))
   status('Transcript saved.')
 })
+provider('syncSpeech', async (s, blob) => {
+  const result = await (await api('align', uploadAudio(blob, 'audio'))).json()
+  if (tracks[target(s)] !== blob) throw Error('The audio changed. Sync again.')
+  if (!result.words?.length) throw Error('No words detected. Check the recording.')
+  const next = validate({ slides: [{ ...s, words: result.words }] }).slides[0]
+  change(() => {
+    s.words = next.words
+    if (!s.narration.trim()) s.narration = result.text
+    delete s.marks
+    delete s.fixedMarks
+    if (slide() === s) time = 0
+  })
+  status('Reveals follow the recorded words. Review the timings or undo to restore manual marks.')
+})
 const animationProvider = $('animationProvider')
 const preference = 'ledmi.animationProvider'
 function updateProvider() {
@@ -1240,11 +1509,12 @@ provider('aiAnimate', async (s, originalAudio) => {
       if (scene.kind === 'story') {
         if (!s.narration.trim() && result.narration && !tracks[i]) {
           s.narration = result.narration
-          s.duration = Math.max(
-            6,
-            Math.ceil(s.narration.split(/\s+/).length / 2.3),
-            scene.steps.length * 2,
-          )
+          if (!s.manualDuration)
+            s.duration = Math.max(
+              6,
+              Math.ceil(s.narration.split(/\s+/).length / 2.3),
+              scene.steps.length * 2,
+            )
           delete s.words
         }
         delete s.cues

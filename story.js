@@ -107,8 +107,8 @@ export function wordTrack(s) {
     .filter(Boolean)
     .map((word, i, a) => ({
       word,
-      start: (i * s.duration) / a.length,
-      end: ((i + 1) * s.duration) / a.length,
+      start: (i * (s.audioDuration ?? s.duration)) / a.length,
+      end: ((i + 1) * (s.audioDuration ?? s.duration)) / a.length,
     }))
 }
 const tokens = (text) =>

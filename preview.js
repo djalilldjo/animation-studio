@@ -9,6 +9,7 @@ const files = {
   '/studio.js': 'text/javascript',
   '/lesson.js': 'text/javascript',
   '/story.js': 'text/javascript',
+  '/reveals.js': 'text/javascript',
   '/examples.js': 'text/javascript',
   '/pptx-bundle.js': 'text/javascript',
   '/pptx-licenses.txt': 'text/plain',
