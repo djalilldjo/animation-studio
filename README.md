@@ -1,10 +1,18 @@
 # Ledmi Studio
 
-A responsive browser editor for narrated lessons, code walkthroughs and animated diagrams. Built with ES modules, Canvas, IndexedDB and Vercel functions. No frontend build or runtime package installation is required.
+A responsive browser editor for narrated PowerPoint lessons, code walkthroughs and animated diagrams. Built with ES modules, Canvas, IndexedDB and Vercel functions.
 
 ## Preview locally
 
-Use Node.js 22 or later. Run `npm start` and open [the editor](http://127.0.0.1:4173). Run `npm run check` for syntax checks and automated tests. The local server serves only the editor and its assets. Provider actions need a Vercel deployment. Opening the HTML via file URL will block module imports in most browsers.
+Use Node.js 22 or later. Run `npm ci`, then `npm start` and open [the editor](http://127.0.0.1:4173). Run `npm run check` for syntax checks and automated tests. The local server serves only the editor and its assets. Provider actions need a Vercel deployment. Opening the HTML via file URL will block module imports in most browsers.
+
+## Record a PowerPoint lesson
+
+1. Export a backup of your current lesson. Choose **Import PPTX / JSON** to open an unencrypted .pptx file in the browser. The deck replaces the active draft and can be undone. Large decks should be split into files of at most 64 MB and 150 slides each.
+2. Check the player and extracted text. Slides are still previews, including hidden slides in deck order. PowerPoint transitions, audio, video and speaker notes are excluded. Fonts and complex layouts may differ. Editing the slide text field changes the material used for narration, while the preview keeps the original artwork.
+3. Choose OpenAI or NVIDIA and optionally a language. **Generate all scripts** requests one spoken explanation per eligible slide, sequentially. It sends slide titles and text, language and slide position. OpenAI can also receive JPEG previews if you check the image option and the configured model supports images. For slides without text, add a description or enable images. **Use slide text without AI** copies the selected slide's text into Narration locally.
+4. Generation can be stopped between requests. A retry skips slides with narration or recordings. To replace a script without a recording, clear Narration and choose **Generate this script**. Review each script, press **Record**, read it aloud and stop. The recording sets that slide's playback duration. Repeat for the next slide.
+5. Use **Export → Lesson with audio** to keep slides, scripts and recordings together. The JSON editor omits preview data to keep editing responsive. Both lesson export options embed the previews.
 
 ## Author a lesson
 
@@ -16,9 +24,36 @@ Use Node.js 22 or later. Run `npm start` and open [the editor](http://127.0.0.1:
 - **Export → Lesson with audio** creates a portable JSON file with embedded audio. **Lesson JSON only** excludes recordings. **Slide audio** exports the selected track. The editor does not render MP4.
 - Applied changes save to a single draft in IndexedDB, including narration audio. Drafts are local to a browser profile and origin. Other users of that profile can access them. Clearing site data, storage eviction or replacing the draft can remove work. Export backups, especially before starting a new lesson or changing devices. Unapplied JSON edits are temporary. Applying JSON detaches audio and can be undone.
 
+## Animate code, diagrams and math
+
+- Choose **+ C++ BST** or **+ Geometry** in Content to insert a working example after the selected slide. These examples are local and include narration text. Press Play, or click a cue time to preview that step.
+- For your own code, add a slide, open **Add code**, then paste a function or use **Load code from file**. Enter a small example input such as “Insert 8, 3, 10, 1, 6 into a BST and search for 6.” Any programming language can be displayed. The AI describes a possible trace without compiling or running the code. Verify its branches, values and line numbers.
+- For a diagram or equation, put the topic in the title and describe the process in Narration. Select OpenAI or NVIDIA and click **Generate**. Leave the narration blank to request a script. If audio is already attached, transcribe it or provide the matching script first. Generation replaces the selected animation and its code cues. Undo restores them.
+- Click a phrase to edit its one-based line or range, or assign a movement to an object. **+ Cue** links an unused narration phrase to another step. Repeated phrases match in order. The player uses word timestamps from **Voice → Transcribe & align** when available, otherwise it estimates from the slide duration. Check any unmatched phrases after transcription or script edits.
+- **Continue scene** adds a slide with a snapshot of the last picture and code highlight. Later edits to the original slide leave that snapshot unchanged. Write the next narration and add cues, or ask the selected provider to continue using those objects.
+
+Advanced authors can edit a scene in the JSON tab. A `story` has up to 40 objects and 40 ordered steps. Each positioned object has a unique `id`, `x` from 0 to 100 and `y` from 0 to 60. Use `node`, `box`, `point`, `text` or `equation` with plain Unicode labels. A `line` or `arrow` connects two IDs using `from` and `to`. Set `hidden` to true to reveal an object later. Each step accepts a narration `phrase` or a `time` in seconds, optional `line` and `endLine`, and an array of actions. For example:
+
+```json
+{
+  "kind": "story",
+  "objects": [
+    {"type": "box", "id": "cursor", "x": 20, "y": 30, "label": "i = 0"}
+  ],
+  "steps": [
+    {"phrase": "Advance the index", "actions": [
+      {"op": "move", "target": "cursor", "x": 70, "y": 30},
+      {"op": "relabel", "target": "cursor", "label": "i = 1"}
+    ]}
+  ]
+}
+```
+
+Other operations are `draw`, `show`, `hide`, `highlight` and `dim`. Each targets an object ID. Geometry and equations are visual illustrations. The player does not solve or verify equations.
+
 ## Deploy and configure
 
-Deploy the repository root as a static project with Vercel Node functions. No build command is needed. Keep credentials in Vercel environment variables. Redeploy after changing their values.
+Deploy the repository root with Vercel Node functions. The included Vercel configuration runs `npm run build` and serves `public/`. The PowerPoint renderer loads on demand and its notices are included in `pptx-licenses.txt`. Keep credentials in Vercel environment variables. Redeploy after changing their values.
 
 | Variable | Use |
 | --- | --- |
@@ -31,6 +66,8 @@ Deploy the repository root as a static project with Vercel Node functions. No bu
 Enter only the studio token under the settings gear. The editor keeps it in the current page and excludes it from drafts and exports. Provider keys stay in server functions. A shared token allows the holder to use billable services. For a wider audience, add per-user authorization, quotas and rate limits.
 
 To enable NVIDIA, get an API key from [NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b), set `NVIDIA_API_KEY` in Vercel Production and redeploy. Choose **Content → AI animation provider → NVIDIA Nemotron 3.5 Lightning**, then **Generate with NVIDIA**. The studio sends the selected slide’s title, script and code to the chosen provider. It validates the resulting scene and renders it locally. The provider preference stays in this browser. The default is OpenAI, and the studio never switches between services automatically. NVIDIA scene generation works without OpenAI credits.
+
+Generation also sends any example input and, for continued slides, the starting objects. Remove confidential information from code and examples before generating. The combined generation request is limited to 16,000 serialized characters.
 
 Transcription sends audio to OpenAI. Voice generation sends a voice ID and script to ElevenLabs. Voice creation sends the selected recording to ElevenLabs and may require provider verification. Only use voices you own or have permission to use. Provider uploads must fit under the 4 MB request limit including multipart overhead. Local editing, templates, playback and file export work without these services.
 

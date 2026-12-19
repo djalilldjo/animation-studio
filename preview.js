@@ -8,6 +8,10 @@ const files = {
   '/mark.svg': 'image/svg+xml',
   '/studio.js': 'text/javascript',
   '/lesson.js': 'text/javascript',
+  '/story.js': 'text/javascript',
+  '/examples.js': 'text/javascript',
+  '/pptx-bundle.js': 'text/javascript',
+  '/pptx-licenses.txt': 'text/plain',
   '/animation.js': 'text/javascript',
   '/icons.js': 'text/javascript',
   '/fonts/inter-latin-wght-normal.woff2': 'font/woff2',
@@ -25,7 +29,8 @@ createServer(async (req, res) => {
     return
   }
   try {
-    const file = path === '/' ? 'index.html' : path.slice(1)
+    const file =
+      path === '/' ? 'index.html' : path.startsWith('/pptx-') ? 'public' + path : path.slice(1)
     const data = await readFile(new URL(file, import.meta.url))
     res.writeHead(200, { 'Content-Type': files[path], 'Cache-Control': 'no-store' })
     res.end(data)

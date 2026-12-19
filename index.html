@@ -50,10 +50,15 @@
           <button id="newLesson" class="outline square" aria-label="New lesson" title="New lesson">
             <i data-icon="new"></i>
           </button>
-          <button id="importBtn" title="Import lesson or Jupyter notebook" class="outline">
-            <i data-icon="upload"></i>Import lesson
+          <button
+            id="importBtn"
+            aria-label="Import PowerPoint, lesson or notebook"
+            title="Import PowerPoint, lesson or Jupyter notebook"
+            class="outline"
+          >
+            <i data-icon="upload"></i>Import PPTX / JSON
           </button>
-          <input id="import" type="file" accept=".json,.ipynb" hidden />
+          <input id="import" type="file" accept=".json,.ipynb,.pptx" hidden />
         </div>
       </nav>
       <section class="workspace" aria-label="Workspace">
@@ -186,43 +191,100 @@
             <button id="plus" aria-label="Increase duration"><i data-icon="plus"></i></button>
           </div>
           <small id="locked" hidden>Duration follows the attached audio.</small>
-          <details id="source">
-            <summary>
-              <i data-icon="code"></i><span id="sourceName">Slide code</span><i data-icon="down"></i>
-            </summary>
+          <section id="powerPanel" hidden>
+            <hr />
+            <h3>PowerPoint narration</h3>
+            <p id="deckCount"></p>
+            <label for="slideContent">Slide text for the script</label>
             <textarea
-              id="code"
-              spellcheck="false"
-              aria-label="Slide code or text"
-              placeholder="Add a code example…"
+              id="slideContent"
+              rows="4"
+              placeholder="Describe a diagram or add missing details…"
             ></textarea>
-          </details>
-          <hr />
-          <div class="heading">
-            <h3>Animation</h3>
-            <button id="autoAnimate" title="Generate a local animation for this slide">
-              <i data-icon="wand"></i>Auto
-            </button>
+            <label for="scriptProvider">Script provider</label>
+            <select id="scriptProvider">
+              <option value="openai">OpenAI</option>
+              <option value="nvidia">NVIDIA Nemotron</option>
+            </select>
+            <label for="scriptLanguage">Narration language</label>
+            <input id="scriptLanguage" maxlength="60" placeholder="Same as slides" />
+            <label class="check" id="includeLabel"
+              ><input type="checkbox" id="includeImage" />Send slide images to OpenAI too</label
+            >
+            <button class="ai" id="writeDeck"><i data-icon="spark"></i>Generate all scripts</button>
+            <button class="outline wide" id="writeOne">Generate this script</button>
+            <button class="link" id="useText">Use slide text without AI</button>
+            <button class="outline wide" id="stopScripts" hidden>Stop after this slide</button>
+            <p id="scriptProgress" role="status"></p>
+            <p>
+              Generation sends slide text to the provider and may use credits. It skips slides with
+              narration or audio. Edit each script in Narration, then press Record.
+            </p>
+          </section>
+          <div id="normalPanel">
+            <details id="source">
+              <summary>
+                <i data-icon="code"></i><span id="sourceName">Slide code</span><i data-icon="down"></i>
+              </summary>
+              <textarea
+                id="code"
+                spellcheck="false"
+                aria-label="Slide code or text"
+                placeholder="Paste C++, Python or another language…"
+              ></textarea>
+              <button id="readCode" class="link"><i data-icon="upload"></i>Load code from file</button>
+              <input type="file" id="codeFile" hidden />
+              <label for="example">Example input (optional)</label>
+              <input id="example" maxlength="600" placeholder="Tree 8, 3, 10, 1, 6. Find 6." />
+              <small>Generate below to explain a sample run. Code is never executed.</small>
+            </details>
+            <hr />
+            <div class="heading">
+              <h3>Animation</h3>
+              <button id="autoAnimate" title="Generate a local animation for this slide">
+                <i data-icon="wand"></i>Auto
+              </button>
+            </div>
+            <div id="examples">
+              <button class="outline" id="bstExample"><i data-icon="plus"></i>C++ BST</button>
+              <button class="outline" id="mathExample"><i data-icon="plus"></i>Geometry</button>
+            </div>
+            <section id="walkthrough" hidden>
+              <div class="heading">
+                <h3 id="walkTitle">Animation cues</h3>
+                <button id="addCue" class="link"><i data-icon="plus"></i>Cue</button>
+              </div>
+              <small id="cueInfo"></small>
+              <div id="cueRows"></div>
+              <button class="outline wide" id="continueScene">
+                <i data-icon="plus"></i>Continue scene
+              </button>
+            </section>
+            <label for="animationProvider">AI animation provider</label>
+            <select id="animationProvider">
+              <option value="openai">OpenAI</option>
+              <option value="nvidia">NVIDIA Nemotron 3.5 Lightning</option>
+            </select>
+            <button id="aiAnimate" class="ai"><i data-icon="spark"></i>Generate with OpenAI</button>
+            <small id="generationHint"
+              >Leave narration blank for an AI script. Generation uses your selected provider.</small
+            >
+            <div id="animationResult" class="danger" hidden>
+              <span id="animationError" role="alert"></span>
+              <button class="link" id="localFallback">Use a free local animation</button>
+            </div>
+            <hr />
+            <h3>Local templates</h3>
+            <div id="templates"></div>
+            <details id="sceneEditor">
+              <summary>
+                <i data-icon="pencil"></i><span id="sceneLabel"></span><i data-icon="down"></i>
+              </summary>
+              <div id="sceneFields"></div>
+              <button id="addItem"><i data-icon="plus"></i>Add item</button>
+            </details>
+            <button id="allAnimate"><i data-icon="layers"></i>Auto-animate all slides</button>
           </div>
-          <div id="templates"></div>
-          <details id="sceneEditor">
-            <summary>
-              <i data-icon="pencil"></i><span id="sceneLabel"></span><i data-icon="down"></i>
-            </summary>
-            <div id="sceneFields"></div>
-            <button id="addItem"><i data-icon="plus"></i>Add item</button>
-          </details>
-          <label for="animationProvider">AI animation provider</label>
-          <select id="animationProvider">
-            <option value="openai">OpenAI</option>
-            <option value="nvidia">NVIDIA Nemotron 3.5 Lightning</option>
-          </select>
-          <button id="aiAnimate" class="ai"><i data-icon="spark"></i>Generate with OpenAI</button>
-          <div id="animationResult" class="danger" hidden>
-            <span id="animationError" role="alert"></span>
-            <button class="link" id="localFallback">Use a free local animation</button>
-          </div>
-          <button id="allAnimate"><i data-icon="layers"></i>Auto-animate all slides</button>
         </section>
         <section id="voices" hidden>
           <h3>Slide audio</h3>
@@ -261,7 +323,10 @@
         <section id="json" hidden>
           <label for="editor">Lesson JSON</label>
           <textarea id="editor" rows="19" spellcheck="false"></textarea>
-          <p>Applying replaces the lesson and detaches audio. Undo restores it.</p>
+          <p>
+            Applying replaces the lesson and detaches audio. PowerPoint images are kept by ID. Undo
+            restores the previous version.
+          </p>
           <button class="primary wide" id="apply">Apply lesson</button
           ><button class="wide" id="resetJSON">Reload current lesson</button>
         </section>
@@ -275,9 +340,47 @@
             <i data-icon="close"></i>
           </button>
         </div>
+        <section id="cuePanel" hidden>
+          <label for="cuePhrase">Exact phrase in narration</label>
+          <input id="cuePhrase" maxlength="240" placeholder="Follow the left branch" />
+          <label for="cueLine">Code line or range (optional)</label>
+          <input id="cueLine" placeholder="4 or 5-6" />
+          <div id="cueAction">
+            <label for="cueOp">Movement</label>
+            <select id="cueOp">
+              <option value="">Keep current actions</option>
+              <option>highlight</option>
+              <option>draw</option>
+              <option>show</option>
+              <option>dim</option>
+              <option>hide</option>
+              <option>move</option>
+              <option>relabel</option>
+            </select>
+            <div id="cueOptions" hidden>
+              <label for="cueObject">Object</label
+              ><select id="cueObject"></select>
+              <div id="cuePosition" hidden>
+                <label for="cueX">X from 0 to 100</label><input id="cueX" type="number" step="any" />
+                <label for="cueY">Y from 0 to 60</label><input id="cueY" type="number" step="any" />
+              </div>
+              <div id="cueText" hidden>
+                <label for="cueValue">New label</label><input id="cueValue" maxlength="90" />
+              </div>
+            </div>
+            <small id="existingActions"></small>
+          </div>
+          <p id="cueError" class="danger" role="alert"></p>
+          <button id="removeCue" type="button" class="danger">Delete cue</button>
+        </section>
         <section id="credentials" hidden>
           <label for="token">Studio access token</label>
-          <input id="token" type="password" autocomplete="off" placeholder="Paste the STUDIO_TOKEN value" />
+          <input
+            id="token"
+            type="password"
+            autocomplete="off"
+            placeholder="Paste the STUDIO_TOKEN value"
+          />
           <p>
             Paste only the value of STUDIO_TOKEN from Vercel Production. Keep your NVIDIA, OpenAI and
             ElevenLabs keys on Vercel. Reloading clears this field.

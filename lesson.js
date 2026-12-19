@@ -1,4 +1,5 @@
 import { cleanScene, infer } from './animation.js'
+import { wordTrack, cleanStep } from './story.js'
 export const demo = {
   title: 'NVIDIA RAG: Embeddings and Vector Search',
   slides: [
@@ -59,11 +60,11 @@ export function validate(input) {
       s.duration <= 0
     )
       fail('the title, narration and duration')
-    for (const key of ['code', 'text']) if (s[key] != null && typeof s[key] !== 'string') fail(key)
+    for (const key of ['code', 'text', 'example'])
+      if (s[key] != null && typeof s[key] !== 'string') fail(key)
     if (
       s.cues != null &&
-      (!Array.isArray(s.cues) ||
-        s.cues.some((c) => !Number.isFinite(c?.time) || !Number.isInteger(c.line) || c.line < 1))
+      (!Array.isArray(s.cues) || s.cues.some((c) => !Number.isInteger(c?.line) || c.line < 1))
     )
       fail('code cues')
     if (
@@ -75,6 +76,19 @@ export function validate(input) {
     )
       fail('word timings')
     const copy = { ...s }
+    if (s.powerpoint != null) {
+      const { id, content, image } = s.powerpoint
+      if (
+        typeof id !== 'string' ||
+        !id ||
+        typeof content !== 'string' ||
+        typeof image !== 'string' ||
+        !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image)
+      )
+        fail('PowerPoint preview')
+      copy.powerpoint = { id, content, image }
+    }
+    if (s.cues) copy.cues = s.cues.map(cleanStep)
     if (s.animation) copy.animation = cleanScene(s.animation)
     else if (s.type === 'diagram') copy.animation = infer(s, 'vectors')
     return copy
@@ -98,17 +112,7 @@ export function parseFile(data, name) {
   return validate(data)
 }
 export function caption(s, time) {
-  const words = s.words?.length
-    ? s.words
-    : s.narration
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .map((word, i, a) => ({
-          word,
-          start: (i * s.duration) / a.length,
-          end: ((i + 1) * s.duration) / a.length,
-        }))
+  const words = wordTrack(s)
   const pos = Math.max(
     0,
     words.findLastIndex((w) => time >= w.start),

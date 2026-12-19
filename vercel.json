@@ -1,1 +1,6 @@
-{"version":2,"functions":{"api/*.js":{"maxDuration":60}}}
+{
+  "version": 2,
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "functions": { "api/*.js": { "maxDuration": 60 } }
+}

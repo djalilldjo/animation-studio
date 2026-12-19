@@ -1,5 +1,6 @@
 .studio-test/
 .vercel/
 node_modules/
+public/
 .env
 .env.*

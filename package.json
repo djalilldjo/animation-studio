@@ -3,8 +3,15 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "build": "node build.js",
+    "prestart": "npm run build",
     "start": "node preview.js",
-    "check": "node --check studio.js && node --check icons.js && node --check animation.js && node --check lesson.js && node --check preview.js && node --test tests/studio.test.js",
+    "check": "node --check studio.js && node --check icons.js && node --check animation.js && node --check lesson.js && node --check preview.js && node --check story.js && node --check examples.js && node --test tests/studio.test.js",
     "test": "node --test tests/studio.test.js"
+  },
+  "dependencies": {
+    "@aiden0z/pptx-renderer": "1.4.0",
+    "esbuild": "0.25.12",
+    "html-to-image": "1.11.13"
   }
 }

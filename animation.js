@@ -1,8 +1,10 @@
 // Scenes are data only. All slide text is painted as text, including model output.
+import { cleanStory, picture, timeline } from './story.js'
 const colors = ['#ad89ff', '#4ceadf', '#ffb66e', '#6aabff', '#f984ba', '#e6ecff']
 const clamp = (n) => Math.max(0, Math.min(n, 1))
 const chartTypes = ['vectors', 'bars', 'network', 'steps', 'flow']
 export function cleanScene(a) {
+  if (a?.kind === 'story') return cleanStory(a)
   if (
     !a ||
     !chartTypes.includes(a.kind) ||
@@ -381,18 +383,118 @@ function plot(c, a, p) {
     })
   }
 }
-function code(c, s, time, width) {
+function storyPlot(c, objects, split) {
+  const center = split ? 880 : 600,
+    scale = split ? 5 : 5.65
+  const left = split ? 616 : 64,
+    right = 1136
+  const nodes = new Map()
+  for (const o of objects) {
+    if (o.x == null) continue
+    o.x = center + (o.x - 50) * scale
+    o.y = 365 + (o.y - 30) * scale
+    o.radius = o.type === 'node' ? 27 : o.type === 'point' ? 5 : 0
+    o.size = o.type === 'equation' ? (split ? 28 : 35) : 23
+    c.font = '600 ' + o.size + 'px ' + font
+    const maxWidth =
+      o.type === 'box' ? 180 : o.type === 'node' ? 46 : o.type === 'point' ? 90 : right - left - 16
+    o.width = Math.min(maxWidth, c.measureText(o.label).width)
+    if (o.type === 'box') o.width += 30
+    nodes.set(o.id, o)
+  }
+  // Anchor connectors to the moving shape boundaries, including during seeks.
+  function inset(o, dx, dy) {
+    if (o.radius) return o.radius
+    return Math.min(o.width / 2 / Math.max(0.001, Math.abs(dx)), 24 / Math.max(0.001, Math.abs(dy)))
+  }
+  for (const o of objects) {
+    if (o.x != null) continue
+    const a = nodes.get(o.from),
+      b = nodes.get(o.to)
+    const length = Math.hypot(b.x - a.x, b.y - a.y)
+    if (!length) continue
+    const dx = (b.x - a.x) / length,
+      dy = (b.y - a.y) / length
+    const start = inset(a, dx, dy),
+      distance = (length - start - inset(b, dx, dy)) * o.draw
+    if (distance <= 0) continue
+    const x = a.x + dx * start,
+      y = a.y + dy * start,
+      X = x + dx * distance,
+      Y = y + dy * distance
+    const color = o.highlight ? '#ffda83' : colors[o.color]
+    c.save()
+    c.globalAlpha = Math.min(a.opacity, b.opacity, o.opacity)
+    path(c, x, y, X, Y, color, o.highlight ? 6 : 3.5)
+    if (o.type === 'arrow') {
+      const r = Math.min(15, distance * 0.55)
+      for (const sign of [-1, 1])
+        path(c, X, Y, X - r * dx + sign * r * 0.45 * dy, Y - r * dy - sign * r * 0.45 * dx, color, 4)
+    }
+    if (o.label) {
+      const mx = (x + X) / 2,
+        my = (y + Y) / 2
+      c.font = '600 20px ' + font
+      const w = Math.min(130, c.measureText(o.label).width + 18)
+      rect(c, mx - w / 2, my - 15, w, 30, 7, '#1a1b3c')
+      type(c, o.label, mx, my + 7, 20, 600, color, 'center', w - 12)
+    }
+    c.restore()
+  }
+  for (const o of nodes.values()) {
+    const color = o.highlight ? '#ffda83' : colors[o.color]
+    const { x, y, width: w } = o
+    c.save()
+    c.globalAlpha = o.opacity
+    c.translate(x, y)
+    const zoom = (1 + 0.09 * (o.pulse || 0)) * (0.8 + 0.2 * o.draw)
+    c.scale(zoom, zoom)
+    if (o.highlight) glow(c, 0, 0, 78, '#ffb65e60')
+    if (o.radius) {
+      dot(c, 0, 0, o.radius, color)
+      if (o.type === 'node')
+        dot(c, 0, 0, o.radius - (o.highlight ? 4 : 2), o.highlight ? '#5b3823' : '#201e46')
+    }
+    if (o.type === 'box') rect(c, -w / 2, -24, w, 48, 11, o.highlight ? '#5b3823' : '#201e46', color)
+    let tx =
+      o.radius || o.type === 'box' ? 0 : Math.max(left + w / 2 - x, Math.min(right - w / 2 - x, 0))
+    let ty = o.size * 0.35
+    if (o.type === 'point') {
+      tx = (x < center ? -1 : 1) * (w / 2 + 10)
+      ty = y < 365 ? -7 : 22
+    }
+    type(
+      c,
+      o.label,
+      tx,
+      ty,
+      o.size,
+      600,
+      o.radius || o.type === 'box' ? '#fff' : color,
+      'center',
+      Math.max(1, w),
+    )
+    c.restore()
+  }
+}
+function code(c, s, time, width, track) {
   const lines = (s.code || s.text || '').split('\n')
+  const cue = track.lines.findLast((row) => row.time <= time) ?? {
+    line: s.animation?.startLine,
+    endLine: s.animation?.startEndLine,
+  }
   const line =
-    s.cues?.filter((cue) => cue.time <= time).at(-1)?.line ||
-    Math.min(lines.length, Math.floor((time / s.duration) * lines.length) + 1)
+    cue.line ??
+    (s.cues?.length || s.animation?.kind === 'story'
+      ? 0
+      : Math.min(lines.length, Math.floor((time / s.duration) * lines.length) + 1))
   const start = Math.max(0, Math.min(line - 4, lines.length - 7))
   rect(c, 66, 199, width, 335, 18, '#0a0d22da', '#49456c')
   const size = width < 650 ? 22 : 27
   lines.slice(start, start + 7).forEach((l, i) => {
     const y = 242 + i * 44,
       number = start + i + 1
-    if (number === line) {
+    if (number >= line && number <= (cue.endLine ?? line)) {
       rect(c, 67, y - 32, width - 2, 43, 4, '#35285e')
       path(c, 69, y - 32, 69, y + 11, '#ab8bff', 5)
     }
@@ -403,21 +505,26 @@ function code(c, s, time, width) {
     c.translate(130, y)
     c.scale(Math.min(1, (width - 78) / Math.max(1, c.measureText(l).width)), 1)
     let x = 0
-    for (const token of l.split(/(#.*|\b(?:import|from|as|for|in|def|print|return)\b|\b\d+\.?\d*\b)/)) {
-      c.fillStyle = token.startsWith('#')
-        ? '#64dabd'
-        : /^\d/.test(token)
-          ? '#ffc581'
-          : /^(import|from|as|for|in|def|print|return)$/.test(token)
-            ? '#c39aff'
-            : '#eef0ff'
+    for (const token of l.split(
+      /(#.*|\/\/.*|\b(?:import|from|as|for|in|def|print|return|if|else|while|int|bool|void|auto|nullptr|true|false|class|struct|const)\b|\b\d+\.?\d*\b)/,
+    )) {
+      c.fillStyle =
+        token.startsWith('#') || token.startsWith('//')
+          ? '#64dabd'
+          : /^\d/.test(token)
+            ? '#ffc581'
+            : /^(import|from|as|for|in|def|print|return|if|else|while|int|bool|void|auto|nullptr|true|false|class|struct|const)$/.test(
+                  token,
+                )
+              ? '#c39aff'
+              : '#eef0ff'
       c.fillText(token, x, 0)
       x += c.measureText(token).width
     }
     c.restore()
   })
 }
-export function paint(canvas, s, index, time = 0) {
+export function paint(canvas, s, index, time = 0, track = timeline(s)) {
   const c = canvas.getContext('2d')
   c.setTransform(canvas.width / 1200, 0, 0, canvas.height / 675, 0, 0)
   const a = s.animation,
@@ -426,8 +533,10 @@ export function paint(canvas, s, index, time = 0) {
     hasCode = !!(s.code || s.text)
   c.drawImage(background(v), 0, 0, 1200, 675)
   heading(c, s, index, v && !hasCode)
-  if (hasCode) code(c, s, time, a ? 535 : 1068)
-  if (v) {
+  if (hasCode) code(c, s, time, a ? 535 : 1068, track)
+  if (a?.kind === 'story') {
+    storyPlot(c, picture(a, track.events, time, time >= s.duration), hasCode)
+  } else if (v) {
     c.save()
     if (hasCode) {
       c.translate(260, 152)
@@ -448,6 +557,8 @@ export function paint(canvas, s, index, time = 0) {
   if (a?.illustrative) type(c, 'Illustrative example', 1130, 58, 19, 500, '#c4bfdc', 'right')
   canvas.setAttribute(
     'aria-label',
-    [s.title, ...(a?.items || []), s.code || s.text].filter(Boolean).join(' · '),
+    [s.title, ...(a?.items || a?.objects?.map((o) => o.label) || []), s.code || s.text]
+      .filter(Boolean)
+      .join(' · '),
   )
 }

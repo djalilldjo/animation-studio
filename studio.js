@@ -1,5 +1,7 @@
 import { icon, templates } from './icons.js'
 import { paint, infer, cleanScene } from './animation.js'
+import { timeline, schedule, continueSlide } from './story.js'
+import { bstExample, mathExample } from './examples.js'
 import { demo, validate, parseFile, locate, caption, draft, encodeAudio, decodeAudio } from './lesson.js'
 
 const $ = (id) => document.getElementById(id)
@@ -32,6 +34,26 @@ function saved(message) {
 function snapshot() {
   return { lesson, tracks, index }
 }
+// Keep large, immutable JPEG strings out of the text editor and undo cloning.
+function editableLesson() {
+  return {
+    ...lesson,
+    slides: lesson.slides.map((s) =>
+      s.powerpoint ? { ...s, powerpoint: { id: s.powerpoint.id, content: s.powerpoint.content } } : s,
+    ),
+  }
+}
+function restorePictures(data) {
+  const images = new Map(
+    lesson.slides.filter((s) => s.powerpoint).map((s) => [s.powerpoint.id, s.powerpoint.image]),
+  )
+  for (const s of data.slides ?? [])
+    if (s?.powerpoint && !s.powerpoint.image) s.powerpoint.image = images.get(s.powerpoint.id)
+  return data
+}
+function historySnapshot() {
+  return { lesson: restorePictures(structuredClone(editableLesson())), tracks: tracks.slice(), index }
+}
 let revision = 0
 async function persist() {
   const id = ++revision
@@ -49,7 +71,7 @@ const undo = [],
 let editing
 function remember(field) {
   if (!field || editing !== field) {
-    undo.push(structuredClone(snapshot()))
+    undo.push(historySnapshot())
     if (undo.length > 40) undo.shift()
     redo.length = 0
   }
@@ -63,7 +85,7 @@ function restore(data) {
 }
 function historyStep(from, to) {
   if (!from.length) return
-  to.push(structuredClone(snapshot()))
+  to.push(historySnapshot())
   restore(from.pop())
   persist()
 }
@@ -107,15 +129,24 @@ canvas.width = 1920
 canvas.height = 1080
 canvas.setAttribute('role', 'img')
 $('visual').append(canvas)
+const slidePicture = el('img')
+let currentImage
+$('visual').append(slidePicture)
 function chapter(s, i) {
   const b = el('button', null, 'chapter')
   b.setAttribute('aria-current', i === index)
   b.setAttribute('aria-label', 'Slide ' + (i + 1) + ', ' + (s.title || 'Untitled slide'))
   const thumb = el('div', null, 'thumb'),
-    image = el('canvas')
-  image.width = 480
-  image.height = 270
-  paint(image, s, i)
+    image = el(s.powerpoint ? 'img' : 'canvas')
+  if (s.powerpoint) {
+    image.src = s.powerpoint.image
+    image.alt = ''
+    image.loading = 'lazy'
+  } else {
+    image.width = 480
+    image.height = 270
+    paint(image, s, i, s.animation?.kind === 'story' ? s.duration : 0)
+  }
   thumb.append(image, el('time', format(s.duration)))
   const text = el('div', null, 'chapterText')
   text.append(el('span', pad(i + 1)), el('span', s.title || 'Untitled slide'))
@@ -123,9 +154,27 @@ function chapter(s, i) {
   b.onclick = () => select(i)
   return b
 }
+let track
 function sync(field) {
   const s = slide(),
     hasAudio = !!tracks[index]
+  track = timeline(s)
+  $('powerPanel').hidden = !s.powerpoint
+  $('normalPanel').hidden = !!s.powerpoint
+  slidePicture.hidden = !s.powerpoint
+  $('narration').rows = s.powerpoint ? 6 : 3
+  canvas.hidden = !!s.powerpoint
+  if (s.powerpoint) {
+    if (currentImage !== s.powerpoint.image) {
+      slidePicture.src = s.powerpoint.image
+      currentImage = s.powerpoint.image
+    }
+    slidePicture.alt = s.powerpoint.content || s.title
+    if (field !== 'slideContent') $('slideContent').value = s.powerpoint.content
+    deckControls()
+  }
+  cueEditor(s)
+  if (field !== 'example') $('example').value = s.example || ''
   $('lessonName').textContent = lesson.title || 'Untitled lesson'
   $('slideCount').textContent = lesson.slides.length
   if (field) $('chapters').children[index].replaceWith(chapter(s, index))
@@ -159,7 +208,7 @@ function sync(field) {
   for (const button of $('templates').children)
     button.setAttribute('aria-pressed', button.dataset.kind === (s.animation?.kind || 'none'))
   if (!field) sceneEditor(s.animation)
-  if (!jsonDirty) $('editor').value = JSON.stringify(lesson, null, 2)
+  if (!jsonDirty) $('editor').value = JSON.stringify(editableLesson(), null, 2)
   render(true)
 }
 // Both the visual and captions use a single media clock, including when seeking.
@@ -174,7 +223,14 @@ let time = 0,
 const audio = new Audio()
 function render(rebuild = false) {
   const s = slide()
-  if (rebuild || s.animation || s.code || s.text) paint(canvas, s, index, time)
+  if (!s.powerpoint && (rebuild || s.animation || s.code || s.text || s.cues))
+    paint(canvas, s, index, time, track)
+  const active =
+    track.events.findLast((row) => row.time <= time) ?? track.lines.findLast((row) => row.time <= time)
+  for (const row of $('cueRows').children) {
+    const state = String(row.cue === active)
+    if (row.getAttribute('aria-current') !== state) row.setAttribute('aria-current', state)
+  }
   const words = caption(s, time)
   const key = JSON.stringify(words)
   if (lastCaption !== key) {
@@ -307,6 +363,8 @@ function field(id, fn) {
   $(id).oninput = () => change(() => fn(slide(), $(id).value), id)
 }
 field('title', (s, v) => (s.title = v))
+field('slideContent', (s, v) => (s.powerpoint.content = v))
+field('example', (s, v) => (s.example = v))
 field('narration', (s, v) => {
   s.narration = v
   delete s.words
@@ -314,8 +372,32 @@ field('narration', (s, v) => {
 field('code', (s, v) => {
   if (s.text != null && s.code == null) s.text = v
   else s.code = v
-  delete s.cues
+  if (!s.cues?.some((c) => c.phrase)) delete s.cues
 })
+$('readCode').onclick = () => $('codeFile').click()
+$('codeFile').onchange = async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  const current = slide()
+  const original = $('code').value
+  try {
+    if (file.size > 64000) throw Error('Paste the function you want to explain from this large file.')
+    const code = await file.text()
+    if (!code.trim() || code.includes('\0') || code.length > 15000)
+      throw Error('Choose a text source file with up to 15,000 characters.')
+    if (current !== slide() || original !== $('code').value)
+      throw Error('The slide changed. Choose the file again.')
+    change(() => {
+      current.code = code.replace(/\r\n?/g, '\n')
+      delete current.text
+      delete current.cues
+    })
+    status('Code loaded locally. Review your narration and generate a new walkthrough.')
+  } catch (error) {
+    status(error.message)
+  }
+}
 $('duration').oninput = () => {
   const n = $('duration').valueAsNumber
   if (Number.isFinite(n) && n >= 0.1) change(() => (slide().duration = n), 'duration')
@@ -352,9 +434,152 @@ function move(delta) {
 }
 $('moveUp').onclick = () => move(-1)
 $('moveDown').onclick = () => move(1)
+function addScene(s) {
+  structure(() => {
+    lesson.slides.splice(index + 1, 0, s)
+    tracks.splice(index + 1, 0, null)
+    return index + 1
+  })
+  if (matchMedia('(max-width:760px)').matches) $('visual').scrollIntoView({ block: 'center' })
+}
+$('bstExample').onclick = () => addScene(bstExample())
+$('mathExample').onclick = () => addScene(mathExample())
+$('continueScene').onclick = () => {
+  addScene(continueSlide(slide()))
+  status('Final picture copied. Add narration and cues, or generate the next part.')
+}
+function cueEditor(s) {
+  const story = s.animation?.kind === 'story'
+  $('walkthrough').hidden = !story && !s.code && !s.cues?.length
+  $('continueScene').hidden = !story
+  $('walkTitle').textContent = story ? 'Animation cues' : 'Code cues'
+  $('cueRows').replaceChildren()
+  if ($('walkthrough').hidden) return
+  const rows = [...track.steps, ...track.cues]
+  const lineCount = (s.code || s.text || '').split('\n').length
+  $('cueInfo').textContent = rows.length
+    ? (s.words?.length ? 'Aligned to speech' : 'Estimated timing') + ' · Select a phrase to edit'
+    : story
+      ? 'Add cues to this picture or generate the next part.'
+      : 'Link a narration phrase to a line or range.'
+  for (const cue of rows) {
+    const row = el('div', null, 'cueRow')
+    row.cue = cue
+    const invalid = cue.time == null || cue.time > s.duration
+    const jump = el('button', invalid ? '—' : cue.time.toFixed(1) + 's')
+    jump.disabled = invalid
+    jump.title = 'Preview this cue'
+    jump.onclick = () => {
+      pause()
+      const next = rows.filter((r) => r.time > cue.time).map((r) => r.time)
+      const available = Math.min(s.duration, ...next) - cue.time
+      time = cue.time + Math.min(0.55, available * 0.8)
+      render()
+    }
+    const edit = el('button', cue.phrase || 'Timed cue')
+    const lines = cue.line ? 'L' + cue.line + (cue.endLine ? '–' + cue.endLine : '') : ''
+    const issue = invalid ? 'Check phrase' : (cue.endLine ?? cue.line) > lineCount ? 'Check line' : ''
+    edit.title = cue.phrase || 'Edit cue'
+    edit.onclick = () => openCue(cue)
+    const tag = el('span', issue || lines || cue.actions?.[0]?.op || '', issue ? 'danger' : '')
+    row.append(jump, edit, tag)
+    $('cueRows').append(row)
+  }
+}
+let editedCue
+$('addCue').onclick = () => openCue()
+function openCue(cue) {
+  editedCue = cue
+  dialog('cuePanel', cue ? 'Edit cue' : 'New cue')
+  $('confirm').textContent = 'Save cue'
+  $('cueError').textContent = ''
+  $('removeCue').hidden = !cue
+  $('cuePhrase').value = cue?.phrase || ''
+  $('cueLine').value = cue?.line ? cue.line + (cue.endLine ? '-' + cue.endLine : '') : ''
+  const objects = slide().animation?.objects || []
+  $('cueAction').hidden = !objects.length || !!(cue && !cue.actions)
+  $('cueObject').replaceChildren(
+    ...objects.map((o) => new Option(o.id + ' · ' + (o.label || o.type), o.id)),
+  )
+  $('cueOp').options[0].textContent = cue?.actions?.length
+    ? 'Keep current actions'
+    : 'Code highlight only'
+  $('existingActions').textContent = cue?.actions?.length
+    ? 'Choose a movement to replace ' + cue.actions.map((a) => a.op + ' ' + a.target).join(', ') + '.'
+    : ''
+  $('cueOp').value = ''
+  $('cueValue').value = $('cueX').value = $('cueY').value = ''
+  $('cueOp').onchange()
+  $('cuePhrase').focus()
+}
+$('cueOp').onchange = () => {
+  const op = $('cueOp').value
+  $('cueOptions').hidden = !op
+  $('cuePosition').hidden = op !== 'move'
+  $('cueText').hidden = op !== 'relabel'
+}
+function cueList() {
+  const s = slide()
+  return (editedCue ? editedCue.actions : s.animation?.kind === 'story')
+    ? s.animation.steps
+    : s.cues || []
+}
+function applyCues(list) {
+  const s = slide()
+  if (cueList() === s.animation?.steps) {
+    const animation = cleanScene({ ...s.animation, steps: list })
+    change(() => (s.animation = animation))
+  } else change(() => (s.cues = list))
+  $('dialog').close()
+}
+$('removeCue').onclick = () => applyCues(cueList().filter((_, i) => i !== editedCue.index))
+function saveCue() {
+  const s = slide(),
+    phrase = $('cuePhrase').value.trim()
+  const item = { phrase }
+  if (!phrase) throw Error('Enter a phrase from the narration.')
+  const line = $('cueLine').value.trim()
+  if (line) {
+    if (!/^\d+(?:\s*[-–]\s*\d+)?$/.test(line)) throw Error('Use a line number or a range like 2-4.')
+    const [first, end] = line.split(/[-–]/).map(Number)
+    const count = (s.code || s.text || '').split('\n').length
+    if (!(s.code || s.text) || first < 1 || (end ?? first) > count || (end ?? first) < first)
+      throw Error('Choose lines within the current code.')
+    item.line = first
+    if (end) item.endLine = end
+  }
+  if (!$('cueAction').hidden) {
+    const op = $('cueOp').value,
+      target = $('cueObject').value
+    item.actions = editedCue?.actions || []
+    if (op) {
+      const action = { op, target }
+      if (op === 'move')
+        Object.assign(action, { x: $('cueX').valueAsNumber, y: $('cueY').valueAsNumber })
+      if (op === 'relabel') action.label = $('cueValue').value
+      item.actions = [action]
+    }
+  }
+  if (!item.line && !item.actions?.length) throw Error('Choose a code line or movement.')
+  const list = cueList().slice()
+  if (editedCue) list.splice(editedCue.index, 1)
+  // Place new anchors in narration order, including repeated phrases in loops.
+  const before = schedule(s, list).filter((c) => c.time != null).length
+  const positions = Array.from({ length: list.length + 1 }, (_, i) => list.length - i)
+  if (editedCue) positions.unshift(editedCue.index)
+  for (const i of positions) {
+    const candidate = list.toSpliced(i, 0, item)
+    const matches = schedule(s, candidate)
+    if (matches[i].time != null && matches.filter((c) => c.time != null).length > before) {
+      applyCues(candidate)
+      return
+    }
+  }
+  throw Error('Use a matching, unused phrase from the narration.')
+}
 function sceneEditor(a) {
-  $('sceneEditor').hidden = !a
-  if (!a) return
+  $('sceneEditor').hidden = !a || a.kind === 'story'
+  if ($('sceneEditor').hidden) return
   const vector = a.kind === 'vectors',
     bars = a.kind === 'bars',
     network = a.kind === 'network'
@@ -433,7 +658,11 @@ templates($('templates'), (kind) => {
 $('localFallback').onclick = $('autoAnimate').onclick = () => setAnimation(slide(), infer(slide()))
 $('allAnimate').onclick = () => {
   $('animationResult').hidden = true
-  change(() => lesson.slides.forEach((s) => (s.animation = infer(s))))
+  change(() =>
+    lesson.slides.forEach((s) => {
+      if (!s.powerpoint) s.animation = infer(s)
+    }),
+  )
   status('Local templates applied. Review illustrative values before presenting.')
 }
 for (const b of $('tabs').children)
@@ -447,11 +676,11 @@ let jsonDirty = false
 $('editor').oninput = () => (jsonDirty = true)
 $('resetJSON').onclick = () => {
   jsonDirty = false
-  $('editor').value = JSON.stringify(lesson, null, 2)
+  $('editor').value = JSON.stringify(editableLesson(), null, 2)
 }
 $('apply').onclick = () => {
   try {
-    const data = validate(JSON.parse($('editor').value))
+    const data = validate(restorePictures(JSON.parse($('editor').value)))
     jsonDirty = false
     load(data)
     status('Lesson applied. You can undo to restore the previous version.')
@@ -526,6 +755,15 @@ $('showTranscript').onclick = () => {
 }
 $('close').onclick = () => $('dialog').close()
 $('form').onsubmit = (ev) => {
+  if (!$('cuePanel').hidden) {
+    ev.preventDefault()
+    try {
+      saveCue()
+    } catch (error) {
+      $('cueError').textContent = error.message
+    }
+    return
+  }
   if (!$('blank').hidden) startLesson()
   if (!$('renamePanel').hidden) {
     const name = $('name').value.trim()
@@ -571,6 +809,29 @@ $('import').onchange = async (e) => {
   e.target.value = ''
   if (!file) return
   try {
+    if (/\.pptx$/i.test(file.name)) {
+      const before = revision
+      $('importBtn').disabled = true
+      status('Opening PowerPoint locally…')
+      const { readPowerPoint } = await import('./pptx-bundle.js')
+      const deck = await readPowerPoint(file, (i, n) =>
+        status('Reading PowerPoint slide ' + i + ' of ' + n + '…'),
+      )
+      if (before !== revision || recording)
+        throw Error('Lesson changed while opening the presentation. Import again when ready.')
+      jsonDirty = false
+      $('scriptProgress').textContent = ''
+      $('scriptProvider').value = animationProvider.value
+      $('includeImage').checked = false
+      $('scriptProvider').onchange()
+      load(validate(deck))
+      $('tabs').firstElementChild.click()
+      $('content').parentElement.scrollTop = 0
+      status(
+        deck.slides.length + ' slides imported. Choose Generate all scripts to prepare your narration.',
+      )
+      return
+    }
     const data = JSON.parse(await file.text()),
       parsed = parseFile(data, file.name)
     const media = parsed.slides.map((_, i) => decodeAudio(data.audio?.[i]))
@@ -579,6 +840,8 @@ $('import').onchange = async (e) => {
     status('Lesson imported.')
   } catch (err) {
     status(err.message)
+  } finally {
+    $('importBtn').disabled = false
   }
 }
 // Capture the original slide object. A pending recording or request can outlive a selection.
@@ -713,6 +976,105 @@ async function api(path, body) {
     )
   return res
 }
+let scripting = false,
+  stopScripts = false
+const needsScript = (s, i) => !!s.powerpoint && !s.narration.trim() && !tracks[i]
+function deckControls() {
+  const deck = lesson.slides.filter((s) => s.powerpoint)
+  const written = deck.filter((s) => s.narration.trim()).length
+  const recorded = tracks.filter((blob, i) => blob && lesson.slides[i]?.powerpoint).length
+  $('deckCount').textContent = written + ' / ' + deck.length + ' scripts · ' + recorded + ' recorded'
+  $('writeDeck').disabled = scripting || !lesson.slides.some(needsScript)
+  $('writeOne').disabled = scripting || !needsScript(slide(), index)
+  $('useText').disabled = $('writeOne').disabled || !slide().powerpoint?.content.trim()
+  $('stopScripts').hidden = !scripting
+  for (const id of ['scriptProvider', 'scriptLanguage', 'includeImage']) $(id).disabled = scripting
+}
+$('scriptProvider').onchange = () => {
+  $('includeLabel').hidden = $('scriptProvider').value !== 'openai'
+  $('includeImage').checked = false
+}
+$('useText').onclick = () => change(() => applyScript(slide(), slide().powerpoint.content.trim()))
+function applyScript(s, script) {
+  s.narration = script
+  delete s.words
+  s.duration = Math.max(5, Math.ceil(script.split(/\s+/).length / 2.3))
+}
+$('stopScripts').onclick = () => {
+  stopScripts = true
+}
+$('writeDeck').onclick = () => writeScripts(false)
+$('writeOne').onclick = () => writeScripts(true)
+async function writeScripts(single) {
+  if (scripting) return
+  const provider = $('scriptProvider').value,
+    language = $('scriptLanguage').value.trim()
+  const withImage = provider === 'openai' && $('includeImage').checked
+  const queue = lesson.slides.filter((s, i) => needsScript(s, i) && (!single || i === index))
+  const progress = $('scriptProgress')
+  progress.classList.remove('danger')
+  scripting = true
+  stopScripts = false
+  deckControls()
+  let done = 0,
+    skipped = 0,
+    position = 0
+  try {
+    for (const s of queue) {
+      if (stopScripts) break
+      const i = target(s)
+      position = i + 1
+      const { content, image } = s.powerpoint
+      if (!needsScript(s, i) || (!content.trim() && !withImage)) {
+        skipped++
+        continue
+      }
+      progress.textContent =
+        'Writing slide ' + position + ' · ' + done + ' of ' + queue.length + ' scripts saved'
+      const body = { mode: 'script', provider, language, position, title: s.title, content }
+      if (withImage) body.image = image
+      const data = await (await api('animate', body)).json()
+      if (typeof data.narration !== 'string' || !data.narration.trim())
+        throw Error('Missing narration. Try again.')
+      const current = target(s)
+      if (!needsScript(s, current) || s.powerpoint.content !== content || s.title !== body.title) {
+        skipped++
+        continue
+      }
+      // Do not interrupt an author editing or recording another slide.
+      remember()
+      applyScript(s, data.narration.trim())
+      if (index === current) {
+        pause()
+        time = 0
+        sync()
+      } else {
+        $('chapters').children[current].replaceWith(chapter(s, current))
+        if (!jsonDirty) $('editor').value = JSON.stringify(editableLesson(), null, 2)
+        $('undo').disabled = false
+        $('redo').disabled = true
+        render()
+      }
+      deckControls()
+      await persist()
+      done++
+    }
+    progress.textContent =
+      (stopScripts ? 'Stopped. ' : '') +
+      done +
+      ' scripts added.' +
+      (skipped
+        ? ' Skipped ' + skipped + ' edited or empty slides. Add slide text or use OpenAI with images.'
+        : '')
+  } catch (error) {
+    progress.classList.add('danger')
+    progress.textContent =
+      'Slide ' + position + ' · ' + error.message + ' ' + done + ' scripts added. Retry to resume.'
+  } finally {
+    scripting = false
+    deckControls()
+  }
+}
 function voiceResult(message = '', error = false) {
   $('voiceResult').textContent = message
   $('voiceResult').hidden = !message
@@ -831,7 +1193,8 @@ function updateProvider() {
   $('animationResult').hidden = true
   const name = animationProvider.value === 'nvidia' ? 'NVIDIA' : 'OpenAI'
   $('aiAnimate').innerHTML = icon('spark') + 'Generate with ' + name
-  $('aiAnimate').title = 'Send this slide’s title, narration and code to ' + name
+  $('aiAnimate').title =
+    'Send this slide’s title, narration, code, example input and continued objects to ' + name
 }
 try {
   if (localStorage.getItem(preference) === 'nvidia') animationProvider.value = 'nvidia'
@@ -847,19 +1210,47 @@ animationProvider.onchange = () => {
     status('Provider selected for this session.')
   }
 }
-provider('aiAnimate', async (s) => {
+provider('aiAnimate', async (s, originalAudio) => {
+  if (tracks[index] && !s.narration.trim())
+    throw Error('Transcribe & align the recording in Voice before generating.')
   animationProvider.disabled = true
   try {
-    const res = await api('animate', {
+    const payload = () => ({
       provider: animationProvider.value,
       title: s.title,
       narration: s.narration,
       code: s.code || '',
+      example: s.example || undefined,
+      initial: s.animation?.continued ? s.animation.objects : undefined,
     })
-    const scene = cleanScene(await res.json())
-    target(s)
-    setAnimation(s, scene)
-    status('AI scene generated. Review labels and values before presenting.')
+    const before = JSON.stringify(payload())
+    const previous = s.animation
+    const result = await (await api('animate', payload())).json()
+    const scene = cleanScene({
+      ...result,
+      startLine: previous?.startLine,
+      startEndLine: previous?.startEndLine,
+    })
+    const i = target(s)
+    if (before !== JSON.stringify(payload()) || previous !== s.animation || tracks[i] !== originalAudio)
+      throw Error('The slide changed during generation. Generate again to use your edits.')
+    change(() => {
+      if (scene.kind === 'story') {
+        if (!s.narration.trim() && result.narration && !tracks[i]) {
+          s.narration = result.narration
+          s.duration = Math.max(
+            6,
+            Math.ceil(s.narration.split(/\s+/).length / 2.3),
+            scene.steps.length * 2,
+          )
+          delete s.words
+        }
+        delete s.cues
+        if (slide() === s) time = 0
+      }
+      s.animation = scene
+    })
+    status('AI scene generated. Review the example and cues before presenting.')
   } finally {
     animationProvider.disabled = false
   }

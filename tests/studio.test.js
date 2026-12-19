@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { demo, validate, parseFile, locate, caption, decodeAudio } from '../lesson.js'
 import { cleanScene, infer } from '../animation.js'
+import { timeline, continueSlide, picture, schedule } from '../story.js'
+import { bstExample, mathExample } from '../examples.js'
 import voice from '../api/voice.js'
 import voices from '../api/voices.js'
 import animate from '../api/animate.js'
@@ -86,6 +88,169 @@ const nvidiaRequest = {
   ...request,
   body: { ...animationRequest.body, provider: 'nvidia' },
 }
+test('PowerPoint previews round trip as JPEG data and reject external media', () => {
+  const powerpoint = { id: 'slide-a', content: 'PowerPoint text', image: 'data:image/jpeg;base64,AQID' }
+  const slide = { title: 'Presentation', narration: '', duration: 10, powerpoint }
+  assert.deepEqual(validate({ slides: [slide] }).slides[0].powerpoint, powerpoint)
+  powerpoint.image = 'https://example.org/preview.jpg'
+  assert.throws(() => validate({ slides: [slide] }), /PowerPoint preview/)
+})
+test('script generation limits image sharing to OpenAI and only returns spoken text', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.NVIDIA_API_KEY = 'nvidia-fixture'
+  process.env.OPENAI_API_KEY = 'openai-fixture'
+  let content = '{"narration":"  Start with the root.  ","other":"discard"}'
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content } }] }))
+  const input = { mode: 'script', title: 'Tree', content: 'Look left', position: 1, language: 'French' }
+  const image = 'data:image/jpeg;base64,AQID'
+  for (const provider of ['nvidia', 'openai']) {
+    const res = response()
+    const body = { ...input, provider, ...(provider === 'openai' ? { image } : {}) }
+    await animate({ ...request, body }, res)
+    assert.deepEqual(res.payload, { narration: 'Start with the root.' })
+    const sent = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body)
+    const user = sent.messages[1].content
+    if (provider === 'nvidia') assert.equal(JSON.parse(user).language, 'French')
+    else assert.equal(user[1].image_url.url, image)
+  }
+  for (const bad of [{ provider: 'nvidia', image }, { image: 'https://example.org' }, { content: '' }]) {
+    const res = response()
+    await animate({ ...request, body: { ...input, ...bad } }, res)
+    assert.equal(res.code, 400)
+  }
+  assert.equal(fetch.mock.callCount(), 2)
+  content = '{"narration":""}'
+  const empty = response()
+  await animate({ ...request, body: input }, empty)
+  assert.equal(empty.code, 502)
+})
+test('phrase cues follow aligned words, punctuation, repeated visits and edited scripts', () => {
+  const s = {
+    duration: 14,
+    narration: 'Go left. Go left!',
+    words: [
+      { word: 'Go', start: 0.3, end: 0.5 },
+      { word: 'left.', start: 1, end: 2 },
+      { word: 'Go', start: 7, end: 8 },
+      { word: 'left!', start: 9, end: 10 },
+    ],
+  }
+  const cues = [
+    { phrase: 'go left', line: 4 },
+    { phrase: 'missing', line: 6 },
+    { phrase: 'GO LEFT', line: 4 },
+  ]
+  assert.deepEqual(
+    schedule(s, cues).map((c) => c.time),
+    [0.3, null, 7],
+  )
+  delete s.words
+  assert.deepEqual(
+    timeline({ ...s, cues }).lines.map((c) => c.time),
+    [0, 7],
+  )
+  assert.equal(
+    schedule({ ...s, narration: 'اذهب إلى اليسار.' }, [{ phrase: 'إلى اليسار' }])[0].time,
+    14 / 3,
+  )
+})
+test('BST takes the correct branches, rewinds, and continues with the return line', () => {
+  const s = bstExample()
+  const { events, lines } = timeline(s)
+  assert.deepEqual(
+    lines.map((c) => c.line),
+    [2, 3, 4, 2, 3, 5, 2, 8],
+  )
+  const state = (i) => picture(s.animation, events, events[i].time + 0.6)
+  const selected = (i) =>
+    state(i)
+      .filter((o) => o.highlight)
+      .map((o) => o.id)
+  assert.deepEqual(selected(5), ['n6', 'n3_n6'])
+  assert.deepEqual(selected(2), ['n3', 'n8_n3'])
+  assert.equal(state(3).at(-1).label, '6 ≠ 3')
+  const next = continueSlide(s)
+  assert.equal(next.animation.startLine, 8)
+  assert.equal(next.animation.objects.at(-1).label, 'Found 6')
+  assert.equal(next.animation.steps.length, 0)
+  assert.equal(s.animation.objects.at(-1).label, 'Find 6')
+  assert.deepEqual(validate({ title: 'Trees', slides: [s, next] }).slides, [s, next])
+})
+test('geometry reveals edges in order and updates equation values', () => {
+  const s = mathExample()
+  const { events } = timeline(s)
+  assert.equal(events.length, 7)
+  const frame = (t) => picture(s.animation, events, t)
+  assert.equal(frame(1).find((o) => o.id === 'A_C').opacity, 0)
+  const edge = frame(events[2].time + 0.1).find((o) => o.id === 'A_C')
+  assert.ok(edge.draw > 0 && edge.draw < 1)
+  assert.equal(frame(s.duration).at(-1).label, 'c = √25 = 5')
+})
+test('moving a node interpolates, scrubs and carries forward without stale transient state', () => {
+  const s = {
+    title: 'Move',
+    duration: 3,
+    narration: 'Slide across',
+    animation: cleanScene({
+      kind: 'story',
+      objects: [{ id: 'a', type: 'box', x: 10, y: 20, label: 'Value', run: 'ignored' }],
+      steps: [{ phrase: 'Slide', actions: [{ op: 'move', target: 'a', x: 90, y: 40 }] }],
+    }),
+  }
+  const frame = (t) => picture(s.animation, timeline(s).events, t)[0]
+  assert.ok(frame(0.2).x > 10 && frame(0.2).x < 90)
+  assert.equal(frame(0).x, 10)
+  const final = continueSlide(s).animation.objects[0]
+  assert.deepEqual(final, { id: 'a', type: 'box', x: 90, y: 40, label: 'Value', color: 0 })
+})
+test('reject unsupported actions, duplicate IDs, dangling edges and invalid coordinates', () => {
+  const node = { id: 'x', type: 'node', x: 2, y: 3 }
+  const scene = { kind: 'story', steps: [], objects: [node] }
+  for (const o of [
+    node,
+    { ...node, id: 'b', x: 101 },
+    { id: 'a', type: 'script' },
+    { id: 'edge', type: 'arrow', from: 'x', to: 'z' },
+  ])
+    assert.throws(() => cleanScene({ ...scene, objects: [node, o] }))
+  for (const action of [
+    { op: 'run', target: 'x' },
+    { op: 'move', target: 'x', x: 0, y: 65 },
+    { op: 'draw', target: 'y' },
+  ])
+    assert.throws(() => cleanScene({ ...scene, steps: [{ phrase: 'a', actions: [action] }] }))
+})
+test('both AI providers accept a code sample, return validated cues, and keep original narration', async (t) => {
+  process.env.STUDIO_TOKEN = 'test-token'
+  process.env.OPENAI_API_KEY = 'test-openai'
+  process.env.NVIDIA_API_KEY = 'test-nvidia'
+  const s = bstExample()
+  const result = { ...s.animation, narration: s.narration }
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] }),
+  )
+  for (const provider of ['nvidia', 'openai']) {
+    const body = { title: s.title, code: s.code, provider, example: 'find 6' }
+    const res = response()
+    await animate({ ...request, body }, res)
+    assert.equal(res.payload.narration, s.narration)
+    assert.equal(res.payload.steps[5].endLine, 6)
+    const sent = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body)
+    assert.equal(JSON.parse(sent.messages[1].content).example, 'find 6')
+    const continuation = response()
+    const initial = continueSlide(s).animation.objects
+    await animate({ ...request, body: { ...body, narration: s.narration, initial } }, continuation)
+    assert.deepEqual(continuation.payload.objects, initial)
+    assert.equal(continuation.payload.narration, undefined)
+    const missing = response()
+    await animate({ ...request, body: { ...body, narration: 'Different script.' } }, missing)
+    assert.equal(missing.code, 422)
+  }
+  result.steps[0].line = 999
+  const bad = response()
+  await animate({ ...request, body: { title: s.title, code: s.code } }, bad)
+  assert.equal(bad.code, 502)
+})
 test('Nemotron generates a validated scene without OpenAI credentials', async (t) => {
   process.env.STUDIO_TOKEN = 'test-token'
   process.env.NVIDIA_API_KEY = '  nvidia-fixture\n'

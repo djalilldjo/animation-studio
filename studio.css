@@ -292,6 +292,29 @@ h2 svg {
   overflow: hidden;
   background: #0d1027;
 }
+.thumb img,
+#visual img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+#importBtn {
+  font-size: 12px;
+  padding-inline: 6px;
+  gap: 4px;
+}
+@media (max-width: 1160px) {
+  #importBtn {
+    font-size: 11px;
+  }
+}
+@media (max-width: 760px) {
+  #importBtn {
+    font-size: 0;
+    gap: 0;
+  }
+}
 .thumb canvas,
 #visual canvas {
   width: 100%;
@@ -733,6 +756,8 @@ p {
   margin-bottom: 10px;
 }
 #animationProvider,
+#scriptProvider,
+#cuePanel select,
 #voices select {
   width: 100%;
   padding: 10px;
@@ -740,6 +765,80 @@ p {
   border: 1px solid #dbdee8;
   border-radius: 8px;
   font-size: 13px;
+}
+#powerPanel p {
+  font-size: 12px;
+}
+#powerPanel #deckCount {
+  color: var(--accent);
+  font-weight: 600;
+}
+#powerPanel .ai {
+  margin-top: 12px;
+}
+#scriptProgress {
+  overflow-wrap: anywhere;
+}
+#scriptProgress:empty {
+  display: none;
+}
+#examples {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 9px 0 14px;
+}
+#examples button {
+  font-size: 12px;
+  padding: 0 4px;
+  gap: 4px;
+}
+#examples svg {
+  width: 14px;
+}
+#generationHint,
+#source small,
+#existingActions,
+#cueInfo {
+  display: block;
+  font-size: 12px;
+  margin: 7px 0;
+  line-height: 1.5;
+}
+#walkthrough {
+  border-block: 1px solid var(--line);
+  padding-block: 10px;
+}
+#cueRows {
+  margin: 6px 0;
+}
+.cueRow {
+  display: grid;
+  grid-template-columns: 47px minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: 7px;
+  padding-right: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.cueRow[aria-current='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.cueRow button {
+  display: block;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--ink);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 32px;
+}
+.cueRow button:first-child {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
 }
 #animationResult,
 #voiceResult {
