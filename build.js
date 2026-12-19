@@ -32,6 +32,7 @@ const notices = [
   renderer + 'licenses/ECMA-text-copyright-notice.txt',
   renderer + 'licenses/mtx-decompressor-MPL-2.0.txt',
   'node_modules/html-to-image/LICENSE',
+  'node_modules/jszip/LICENSE.markdown',
 ]
 await writeFile(
   'public/pptx-licenses.txt',

@@ -113,6 +113,13 @@ export function validate(input) {
   })
   return { title: typeof input.title === 'string' ? input.title : 'Untitled lesson', slides }
 }
+export function applyScript(s, script) {
+  s.narration = script
+  delete s.words
+  delete s.anchors
+  if (!s.manualDuration && !s.audioDuration)
+    s.duration = Math.max(5, Math.ceil(script.split(/\s+/).length / 2.3))
+}
 export function parseFile(data, name) {
   if (Array.isArray(data?.cells))
     return validate({

@@ -3,7 +3,17 @@ import { paint, infer, cleanScene } from './animation.js'
 import { timeline, schedule, continueSlide } from './story.js'
 import { audioHint, enabled, fade, parts, revealTimes, shownStep } from './reveals.js'
 import { bstExample, mathExample } from './examples.js'
-import { demo, validate, parseFile, locate, caption, draft, encodeAudio, decodeAudio } from './lesson.js'
+import {
+  demo,
+  validate,
+  parseFile,
+  locate,
+  caption,
+  draft,
+  encodeAudio,
+  decodeAudio,
+  applyScript,
+} from './lesson.js'
 
 const $ = (id) => document.getElementById(id)
 const el = (name, text, cls) => {
@@ -973,39 +983,51 @@ $('bundle').onclick = async () => {
     status('Audio export failed. Export the lesson and audio separately.')
   }
 }
-async function openDeck(file) {
+async function openDeck(file, notesOnly = false) {
   const before = revision
-  $('importBtn').disabled = $('upgradeDeck').disabled = true
+  $('importBtn').disabled = $('upgradeDeck').disabled = $('loadNotes').disabled = true
   status('Loading the PowerPoint reader… The first import may take a minute.', true)
   try {
     const { readPowerPoint } = await import('./pptx-bundle.js').catch(() => {
       throw Error('Could not load the PowerPoint reader. Check your connection and try again.')
     })
-    const deck = await readPowerPoint(file, (i, n) =>
-      status('Reading PowerPoint slide ' + i + ' of ' + n + '…', true),
+    const deck = await readPowerPoint(
+      file,
+      (i, n) => status('Reading PowerPoint slide ' + i + ' of ' + n + '…', true),
+      notesOnly,
     )
     if (before !== revision || recording)
       throw Error('Lesson changed while opening the presentation. Import again when ready.')
-    return validate(deck)
+    return notesOnly ? deck : validate(deck)
   } finally {
-    $('importBtn').disabled = $('upgradeDeck').disabled = false
+    $('importBtn').disabled = $('upgradeDeck').disabled = $('loadNotes').disabled = false
   }
 }
 $('upgradeDeck').onclick = () => $('originalDeck').click()
-$('originalDeck').onchange = async (e) => {
+$('loadNotes').onclick = () => $('notesFile').click()
+$('notesFile').onchange = $('originalDeck').onchange = async (e) => {
   const file = e.target.files[0]
   e.target.value = ''
   if (!file) return
   try {
-    const deck = await openDeck(file)
+    const notesOnly = e.target === $('notesFile')
+    const deck = await openDeck(file, notesOnly)
     const originals = lesson.slides.filter((s) => s.powerpoint)
     if (
       originals.length !== deck.slides.length ||
       originals.some((s, i) => s.powerpoint.content !== deck.slides[i].powerpoint.content)
     )
       throw Error('The deck does not match the current slide text and order. Your lesson is unchanged.')
+    const fill = originals.map(
+      (s, i) => !s.narration.trim() && !s.words?.length && deck.slides[i].narration,
+    )
+    const count = fill.filter(Boolean).length
+    if (notesOnly && !count)
+      return status('No speaker notes found for blank scripts. Existing narration kept.')
     change(() => {
       originals.forEach((s, i) => {
+        if (fill[i]) applyScript(s, fill[i])
+        if (notesOnly) return
         s.powerpoint = deck.slides[i].powerpoint
         delete s.revealEnabled
         delete s.marks
@@ -1013,7 +1035,11 @@ $('originalDeck').onchange = async (e) => {
       })
       time = 0
     })
-    status('PowerPoint previews updated. Scripts, recordings and durations kept.')
+    status(
+      notesOnly
+        ? 'Filled ' + count + ' blank scripts from speaker notes.'
+        : 'PowerPoint previews updated. Existing scripts and recordings kept.',
+    )
   } catch (error) {
     status(error.message)
   }
@@ -1034,8 +1060,13 @@ $('import').onchange = async (e) => {
       load(deck)
       $('tabs').firstElementChild.click()
       $('content').parentElement.scrollTop = 0
+      const count = deck.slides.filter((s) => s.narration.trim()).length
       status(
-        deck.slides.length + ' slides imported. Choose Generate all scripts to prepare your narration.',
+        deck.slides.length +
+          ' slides imported. ' +
+          (count
+            ? count + ' with speaker notes as narration.'
+            : 'No speaker notes found. You can generate scripts.'),
       )
       return
     }
@@ -1244,11 +1275,6 @@ $('scriptProvider').onchange = () => {
   $('includeImage').checked = false
 }
 $('useText').onclick = () => change(() => applyScript(slide(), slide().powerpoint.content.trim()))
-function applyScript(s, script) {
-  s.narration = script
-  delete s.words
-  if (!s.manualDuration) s.duration = Math.max(5, Math.ceil(script.split(/\s+/).length / 2.3))
-}
 $('stopScripts').onclick = () => {
   stopScripts = true
 }

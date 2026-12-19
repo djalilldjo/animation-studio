@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { demo, validate, parseFile, locate, caption, decodeAudio } from '../lesson.js'
+import { demo, validate, parseFile, locate, caption, decodeAudio, applyScript } from '../lesson.js'
 import { cleanScene, infer } from '../animation.js'
 import { timeline, continueSlide, picture, schedule } from '../story.js'
 import { bstExample, mathExample } from '../examples.js'
@@ -89,6 +89,19 @@ const nvidiaRequest = {
   ...request,
   body: { ...animationRequest.body, provider: 'nvidia' },
 }
+test('speaker notes keep paragraph breaks and respect recording and author timing', () => {
+  const notes = 'First point.\n\nاشرح المثال.'
+  const s = { title: 'Notes', duration: 10, anchors: ['Previous'], narration: '' }
+  applyScript(s, notes)
+  assert.equal(s.duration, 5)
+  assert.equal(s.anchors, undefined)
+  assert.equal(validate({ slides: [s] }).slides[0].narration, notes)
+  for (const options of [{ manualDuration: true }, { audioDuration: 18 }]) {
+    const slide = { ...s, ...options, duration: 18 }
+    applyScript(slide, notes)
+    assert.equal(slide.duration, 18)
+  }
+})
 test('PowerPoint previews round trip as JPEG data and reject external media', () => {
   const powerpoint = { id: 'slide-a', content: 'PowerPoint text', image: 'data:image/jpeg;base64,AQID' }
   const slide = { title: 'Presentation', narration: '', duration: 10, powerpoint }

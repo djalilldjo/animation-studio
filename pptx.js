@@ -1,6 +1,46 @@
 // Loaded only on .pptx import. Keep PowerPoint data and rendering local.
-import { parseZip, buildPresentation, renderSlide, buildTextIndex } from '@aiden0z/pptx-renderer/browser'
+import { parseZip, buildPresentation, renderSlide, buildTextIndex } from '@aiden0z/pptx-renderer'
 import { toCanvas } from 'html-to-image'
+import JSZip from 'jszip'
+import { applyScript } from './lesson.js'
+
+// Follow the slide relationship. Reordering slides doesn't renumber note parts.
+async function readNotes(archive, page) {
+  const rel = [...page.rels.values()].find((r) => r.type.endsWith('/notesSlide'))
+  if (!rel || rel.targetMode?.toLowerCase() === 'external') return ''
+  const base = new URL(page.slidePath, 'https://package.invalid/')
+  const target = new URL(rel.target, base)
+  if (target.origin !== base.origin) return ''
+  const path = target.pathname.slice(1)
+  const entry = archive.file(path)
+  if (!entry) return ''
+  const xml = await entry.async('string')
+  if (/<!DOCTYPE/i.test(xml)) return ''
+  const document = new DOMParser().parseFromString(xml, 'application/xml')
+  if (document.documentElement.localName !== 'notes') return ''
+  const find = (el, name) => Array.from(el.getElementsByTagNameNS('*', name))
+  const bodies = []
+  for (const shape of find(document, 'sp')) {
+    // Notes pages also contain a slide thumbnail, page number, date and footer.
+    if (find(shape, 'ph')[0]?.getAttribute('type') !== 'body') continue
+    const body = find(shape, 'txBody')[0]
+    if (!body) continue
+    const paragraphs = find(body, 'p').map((p) =>
+      Array.from(p.children)
+        .map((run) => {
+          if (run.localName === 'br') return '\n'
+          if (run.localName === 'tab') return '\t'
+          if (run.localName !== 'r' && run.localName !== 'fld') return ''
+          return find(run, 't')
+            .map((t) => t.textContent)
+            .join('')
+        })
+        .join(''),
+    )
+    bodies.push(paragraphs.join('\n'))
+  }
+  return bodies.join('\n\n').trim()
+}
 
 // Order teaching points by reading position. Leave backgrounds, large decorative
 // shapes and master furniture visible. Paragraphs in a single box get separate cues.
@@ -126,16 +166,18 @@ async function snapshot(deck, slide, host) {
     host.replaceChildren()
   }
 }
-export async function readPowerPoint(file, progress) {
+export async function readPowerPoint(file, progress, notesOnly = false) {
   if (file.size > 64 * 1024 * 1024) throw Error('Split this presentation into files under 64 MB.')
-  let deck
+  let deck, archive
   try {
-    const files = await parseZip(await file.arrayBuffer(), {
+    const bytes = await file.arrayBuffer()
+    const files = await parseZip(bytes, {
       maxEntries: 5000,
       maxTotalUncompressedBytes: 256 * 1024 * 1024,
       maxEntryUncompressedBytes: 64 * 1024 * 1024,
     })
     deck = buildPresentation(files)
+    archive = await JSZip.loadAsync(bytes)
   } catch {
     throw Error('Cannot read this PowerPoint. Save an unencrypted .pptx file and try again.')
   }
@@ -157,16 +199,24 @@ export async function readPowerPoint(file, progress) {
         .map((t) => t.text.trim())
         .filter(Boolean)
       const title = lines[0]?.split('\n')[0].slice(0, 90) || 'Slide ' + (i + 1)
+      const narration = await readNotes(archive, page)
+      const content = lines.join('\n')
+      if (notesOnly) {
+        slides.push({ narration, powerpoint: { content } })
+        continue
+      }
       const { image, frames } = await snapshot(deck, page, host)
       if (!image.startsWith('data:image/jpeg;base64,'))
         throw Error('Cannot preview slide ' + (i + 1) + '.')
-      slides.push({
+      const slide = {
         title,
         type: 'powerpoint',
         duration: 10,
-        narration: '',
-        powerpoint: { id: crypto.randomUUID(), image, frames, content: lines.join('\n') },
-      })
+        narration,
+        powerpoint: { id: crypto.randomUUID(), image, frames, content },
+      }
+      if (narration) applyScript(slide, narration)
+      slides.push(slide)
     }
     return { title: file.name.replace(/\.pptx$/i, ''), slides }
   } finally {
