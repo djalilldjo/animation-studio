@@ -13,6 +13,7 @@ const files = {
   '/audio-tools.js': 'text/javascript',
   '/video.js': 'text/javascript',
   '/transitions.js': 'text/javascript',
+  '/prompter.js': 'text/javascript',
   '/mp4-bundle.js': 'text/javascript',
   '/mp4-licenses.txt': 'text/plain',
   '/alignment.js': 'text/javascript',

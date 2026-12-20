@@ -555,6 +555,12 @@ h2 svg {
   height: 21px;
   stroke-width: 2.2;
 }
+#recordOptions {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 20px;
+}
+#scrollChoice,
 #noiseChoice {
   margin: 9px 0 0;
   align-items: center;
@@ -587,6 +593,94 @@ h2 svg {
   margin-top: 14px;
   display: block;
   min-height: 75px;
+}
+#readingControls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 7px 0;
+}
+#recordClock {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #c62c4b;
+}
+#recordClock::before {
+  content: '';
+  display: inline-block;
+  background: currentColor;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+#readingRate {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  min-width: 57px;
+}
+#readingSpeed {
+  width: clamp(80px, 11vw, 146px);
+  accent-color: var(--accent);
+  margin: 0;
+}
+#readingText {
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  height: 8em;
+  line-height: 1.6;
+  font-weight: 500;
+  font-size: clamp(18px, 1.6vw, 24px);
+  background: #14142e;
+  border-radius: 12px;
+  color: #fbfaff;
+  padding: 1.6em 1em 4.8em;
+  scrollbar-width: thin;
+  scrollbar-color: #59537b transparent;
+  overflow-anchor: none;
+}
+#readingText span {
+  cursor: pointer;
+  border-radius: 4px;
+}
+#readingText span:hover {
+  text-decoration: underline;
+}
+#readingText .read {
+  color: #a8a5c5;
+}
+#readingText .current {
+  color: #181330;
+  background: #c6b7ff;
+  box-shadow: 0 0 0 2px #c6b7ff;
+}
+#prompter small {
+  display: block;
+  margin: 8px 0;
+  line-height: 1.5;
+}
+#scriptPanel:has(#prompter:not([hidden])) :is(#recordOptions, .foot, #upload, #narration) {
+  display: none;
+}
+#scriptPanel:has(#prompter:not([hidden])) {
+  scroll-margin-block: 12px;
+}
+.center:has(#prompter:not([hidden])) #controls {
+  display: none;
+}
+.center:has(#record.recording) #caption {
+  visibility: hidden;
+}
+@media (min-width: 981px) {
+  .center:has(#prompter:not([hidden])) #player:not(:fullscreen) {
+    max-width: max(360px, calc((100dvh - 504px) * 16 / 9));
+    margin-inline: auto;
+  }
 }
 .foot {
   font-size: 12px;
@@ -880,9 +974,26 @@ p {
   margin: 10px 0 4px;
 }
 #revealRows .cueRow {
-  grid-template-columns: minmax(0, 1fr) 64px auto;
+  grid-template-columns: minmax(0, 1fr) 55px auto auto;
   gap: 4px;
   padding: 4px;
+}
+#revealRows .fixedChoice {
+  margin: 0 0 0 4px;
+  gap: 4px;
+  align-items: center;
+  font-size: 11px;
+  cursor: pointer;
+  color: var(--ink);
+}
+#revealRows .fixedChoice input {
+  margin: 0;
+}
+#revealRows input[type='number']:disabled {
+  background: transparent;
+  color: var(--muted);
+  border-color: transparent;
+  box-shadow: none;
 }
 #revealRows button {
   font-size: 12px;

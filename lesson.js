@@ -1,5 +1,5 @@
 import { cleanScene, infer } from './animation.js'
-import { validateFrames } from './reveals.js'
+import { parts, validateFrames } from './reveals.js'
 import { effects } from './transitions.js'
 import { wordTrack, cleanStep } from './story.js'
 export const demo = {
@@ -106,6 +106,17 @@ export function validate(input) {
         fail('PowerPoint preview')
       copy.powerpoint = { id, content, image }
       if (s.powerpoint.frames) copy.powerpoint.frames = validateFrames(s.powerpoint.frames)
+      if (s.fixedSteps != null) {
+        const count = parts(copy).length
+        if (
+          !Array.isArray(s.fixedSteps) ||
+          s.fixedSteps.length >= count ||
+          s.fixedSteps.some((i) => !Number.isInteger(i) || i < 1 || i >= count) ||
+          new Set(s.fixedSteps).size !== s.fixedSteps.length
+        )
+          fail('fixed steps')
+        copy.fixedSteps = s.fixedSteps.slice()
+      }
       if (
         s.anchors != null &&
         (!Array.isArray(s.anchors) ||

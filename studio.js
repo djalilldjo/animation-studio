@@ -3,10 +3,21 @@ import { cleanWords, matchScript } from './alignment.js'
 import { reduceNoise, speechFiles } from './audio-tools.js'
 import { paint, infer, cleanScene } from './animation.js'
 import { timeline, schedule, continueSlide } from './story.js'
-import { audioHint, enabled, fade, parts, revealTimes, shownStep, paintPowerPoint } from './reveals.js'
+import {
+  audioHint,
+  enabled,
+  fade,
+  parts,
+  revealTimes,
+  shownStep,
+  paintPowerPoint,
+  isFixed,
+  timedSteps,
+} from './reveals.js'
 import { bstExample, mathExample } from './examples.js'
 import { effects, transitionLength } from './transitions.js'
 import { prepareVisual, entrance, renderMovie } from './video.js'
+import { createPrompter } from './prompter.js'
 import {
   demo,
   validate,
@@ -20,6 +31,7 @@ import {
 } from './lesson.js'
 
 const $ = (id) => document.getElementById(id)
+const prompter = createPrompter()
 const el = (name, text, cls) => {
   const node = document.createElement(name)
   if (text != null) node.textContent = text
@@ -288,7 +300,8 @@ function sync(field) {
   track = timeline(s)
   blend = preparing = null
   transitionEditor(s, field)
-  $('recordSteps').hidden = live?.slide !== s
+  prompter.sync(s)
+  $('recordSteps').hidden = live?.slide !== s || !live.steps.length
   $('powerPanel').hidden = !s.powerpoint
   $('normalPanel').hidden = !!s.powerpoint
   slidePicture.hidden = !s.powerpoint || enabled(s)
@@ -389,7 +402,7 @@ function drawReveals(force = false) {
     s.title +
       ' · ' +
       parts(s)
-        .slice(0, step + 1)
+        .filter((_, i) => i <= step || isFixed(s, i))
         .map((p) => p.label)
         .join(' · '),
   )
@@ -399,7 +412,9 @@ function drawReveals(force = false) {
 function revealEditor(s) {
   $('revealOn').checked = enabled(s)
   $('revealEditor').hidden = !enabled(s)
-  $('syncSpeech').hidden = $('syncNote').hidden = !tracks[index]
+  const timed = timedSteps(s)
+  $('syncSpeech').hidden = $('syncNote').hidden = !tracks[index] || !timed.length
+  $('autoTimes').hidden = !timed.length
   const mode = s.marks?.length
     ? 'Manual times'
     : s.words?.length
@@ -408,21 +423,24 @@ function revealEditor(s) {
         ? 'Estimated from script'
         : 'Even timing'
   $('upgradeDeck').hidden = !!s.powerpoint.frames
-  $('revealHint').textContent = s.powerpoint.frames?.length
-    ? parts(s).length + ' steps · ' + mode
-    : 'Flat preview · Reveal in three bands, or import the original PPTX again for separate objects.'
+  const count = parts(s).length
+  $('revealHint').textContent =
+    (s.powerpoint.frames?.length ? '' : 'Flat preview · ') +
+    (timed.length
+      ? count - timed.length + ' fixed · ' + timed.length + ' timed · ' + mode
+      : 'All steps visible from the start')
   const list = $('revealRows')
   list.replaceChildren()
   parts(s).forEach((p, i) => {
     const row = el('div', null, 'cueRow')
+    const fixed = isFixed(s, i)
+    const next = times.slice(i + 1).find(Number.isFinite) ?? s.duration
+    const prior = times.slice(0, i).findLast(Number.isFinite) ?? 0
     const jump = el('button', i + 1 + '. ' + p.label)
     jump.title = 'Preview ' + p.label
     jump.onclick = () => {
       pause()
-      time = Math.min(
-        duration(),
-        times[i] + Math.min(0.34, ((times[i + 1] ?? duration()) - times[i]) * 0.9),
-      )
+      time = fixed ? 0 : Math.min(duration(), times[i] + Math.min(0.34, (next - times[i]) * 0.9))
       render(true)
     }
     const when = el('input')
@@ -431,22 +449,42 @@ function revealEditor(s) {
     when.min = 0
     when.step = 'any'
     when.max = s.duration
-    when.disabled = i === 0
-    when.value = Number(times[i].toFixed(2))
+    when.disabled = fixed || !!live
+    when.value = Number((times[i] ?? 0).toFixed(2))
     when.onchange = () => {
       const v = when.valueAsNumber
-      if (!Number.isFinite(v) || v < times[i - 1] || v > (times[i + 1] ?? s.duration)) {
+      if (!Number.isFinite(v) || v < prior || v > next) {
         when.value = Number(times[i].toFixed(2))
         return status('Keep reveal times in order and within the slide.')
       }
       change(() => {
-        s.marks = times.slice()
+        s.marks = times.map((t, j) => t ?? s.marks?.[j] ?? null)
         s.marks[i] = v
         s.fixedMarks = true
       })
       jump.click()
     }
-    row.append(jump, when, el('span', 'sec'))
+    const label = el('label', null, 'check fixedChoice')
+    const pin = el('input')
+    pin.type = 'checkbox'
+    pin.checked = fixed
+    pin.disabled = i === 0 || !!live
+    pin.setAttribute('aria-label', 'Fixed step ' + (i + 1) + ' · ' + p.label)
+    label.title =
+      i === 0 ? 'The opening step is always visible.' : 'Show from the start and skip during recording.'
+    pin.onchange = () => {
+      change(() => {
+        const steps = new Set(s.fixedSteps)
+        if (pin.checked) steps.add(i)
+        else steps.delete(i)
+        if (steps.size) s.fixedSteps = [...steps].sort((a, b) => a - b)
+        else delete s.fixedSteps
+        time = 0
+      })
+      list.children[i].querySelector('input[type=checkbox]').focus({ preventScroll: true })
+    }
+    label.append(pin, 'Fixed')
+    row.append(jump, when, el('span', 'sec'), label)
     list.append(row)
   })
 }
@@ -1287,6 +1325,7 @@ $('notesFile').onchange = $('originalDeck').onchange = async (e) => {
         if (notesOnly) return
         s.powerpoint = deck.slides[i].powerpoint
         delete s.revealEnabled
+        delete s.fixedSteps
         delete s.marks
         delete s.fixedMarks
       })
@@ -1463,27 +1502,31 @@ $('audioFile').onchange = async (e) => {
 let recorder
 function updateLive() {
   const steps = parts(live.slide),
-    next = live.marks.length
+    next = live.steps[live.cursor]
   $('recordStep').textContent =
-    next +
+    live.cursor +
     ' / ' +
-    steps.length +
+    live.steps.length +
     ' · ' +
     (steps[next] ? 'Next: ' + steps[next].label : 'All steps shown')
-  $('nextReveal').disabled = next === steps.length
+  $('nextReveal').disabled = next == null
   drawReveals(true)
 }
 $('nextReveal').onclick = () => {
-  if (!live || live.slide !== slide()) return
+  if (!live || live.slide !== slide() || live.cursor >= live.steps.length) return
+  const index = live.steps[live.cursor++]
+  while (live.marks.length < index) live.marks.push(null)
   live.marks.push((performance.now() - live.start) / 1000)
   updateLive()
 }
 function stopRecording() {
   recording = false
+  prompter.stop()
   live = null
   $('recordSteps').hidden = true
   $('revealOn').disabled = false
   $('record').disabled = false
+  if (slide().powerpoint) revealEditor(slide())
   render(true)
   $('record').classList.remove('recording')
   $('record').innerHTML = icon('mic') + 'Record'
@@ -1507,6 +1550,7 @@ $('record').onclick = async () => {
     })
     const rec = new MediaRecorder(stream),
       parts = []
+    if (s !== slide()) throw Error('Slide changed. Press Record on the selected slide.')
     recorder = rec
     rec.ondataavailable = (e) => parts.push(e.data)
     rec.onstop = async () => {
@@ -1520,18 +1564,21 @@ $('record').onclick = async () => {
       }
     }
     rec.start()
+    $('status').hidden = true
     recording = true
     layer.hidden = true
     if (enabled(s)) {
-      live = { slide: s, start: performance.now(), marks: [0] }
+      live = { slide: s, start: performance.now(), marks: [0], steps: timedSteps(s), cursor: 0 }
+      revealEditor(s)
       $('revealOn').disabled = true
-      $('recordSteps').hidden = false
+      $('recordSteps').hidden = !live.steps.length
       time = 0
       render(true)
       updateLive()
     }
     $('record').classList.add('recording')
     $('record').innerHTML = icon('mic') + 'Stop'
+    prompter.begin(s)
   } catch (e) {
     stream?.getTracks().forEach((t) => t.stop())
     stopRecording()

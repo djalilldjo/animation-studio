@@ -19,9 +19,16 @@ Use Node.js 22 or later. Run `npm ci`, then `npm start` and open [the editor](ht
 The importer groups paragraphs, shapes and pictures into up to ten reveal steps per slide. Hidden slides remain in deck order. Original PowerPoint transitions, audio and video are excluded. Fonts and complex layouts may differ. Editing the slide text changes the material for narration while the preview keeps the original artwork.
 
 - **Animate** controls each slide independently. The first step is visible immediately. Use the step list to preview each reveal and adjust its time in seconds. For a flat picture, the optional animation reveals three horizontal bands. For older projects, **Load original PPTX for reveals** rebuilds the previews while preserving recordings, scripts and slide durations if the count and extracted text match.
+- Under **Step by step**, check **Fixed** to show a text group or diagram from the start. **Next reveal** skips it during recording. The first step is always fixed. Unchecking a step restores its timing. This setting travels with the slide in the draft, lesson JSON and video. A step can contain several objects in dense slides. Check overlapping artwork in the player because the PowerPoint import uses flattened images.
 - The script generator requests a short teaching explanation for each step. It uses questions, worked examples and a takeaway where useful. The step timing follows the opening words of each passage when possible. Without word alignment it estimates those times from the script and duration.
 - During recording, click **Next reveal** when you reach the next point. The player saves those marks with the recording. For automatic timing, record without clicking and optionally choose **Sync to recorded words**. This sends the recording to OpenAI for paid transcription, keeps your written script and replaces manual marks. If the spoken wording differs, verify the estimated positions and adjust them.
 - **Duration** works on every slide. Longer durations hold the picture after the recording. Shorter durations stop playback early. **Fit to recording** restores the audio length. The original recording is never trimmed. A manually set duration takes priority when generating scripts or attaching new audio.
+
+### Read your script while recording
+
+Enter text in **Narration** or use imported speaker notes. Leave **Scroll narration while recording** selected and press **Record**. The teleprompter highlights each word and scrolls at your chosen pace, starting at 130 words per minute. Adjust the slider from 60 to 240 wpm, pause the scroll to explain a point or click a word to resume there. **Next reveal** still controls the slide.
+
+The guide runs locally on a timer without listening for your words or calling an API. Reaching the end or pausing the text keeps recording. Press **Stop** to save your voice and return to the editable script. The teleprompter stays out of the exported video.
 
 ## Author a lesson
 

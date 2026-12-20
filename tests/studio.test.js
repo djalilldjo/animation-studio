@@ -9,7 +9,8 @@ import { copyVoice, videoPlan } from '../video.js'
 import { effects, ease, transitionLength } from '../transitions.js'
 import { timeline, continueSlide, picture, schedule } from '../story.js'
 import { bstExample, mathExample } from '../examples.js'
-import { enabled, revealTimes, shownStep, fade, audioHint } from '../reveals.js'
+import { enabled, revealTimes, shownStep, fade, audioHint, timedSteps, isFixed } from '../reveals.js'
+import { readingTrack } from '../prompter.js'
 import voice from '../api/voice.js'
 import voices from '../api/voices.js'
 import animate from '../api/animate.js'
@@ -309,6 +310,53 @@ test('slide reveals follow voice alignment and manual marks, including reverse s
   assert.deepEqual(revealTimes(s), times)
   s.revealEnabled = false
   assert.equal(enabled(s), false)
+})
+test('fixed PowerPoint points leave timed cues at their original indexes', () => {
+  const s = {
+    narration: '',
+    duration: 10,
+    marks: [0, 2, 4, 5, 7],
+    fixedSteps: [1, 3],
+    powerpoint: { frames: ['A', 'B', 'C', 'D', 'E'].map((label) => ({ label })) },
+  }
+  assert.deepEqual(timedSteps(s), [2, 4])
+  assert.equal(isFixed(s, 0), true)
+  const times = revealTimes(s)
+  assert.deepEqual(times, [0, null, 4, null, 7])
+  assert.equal(shownStep(times, 3.9), 0)
+  assert.equal(shownStep(times, 4.1), 2)
+  assert.equal(shownStep(times, 7), 4)
+  assert.ok(Math.abs(fade(times, 2, 4.16) - 0.5) < 0.001)
+  s.fixedSteps = []
+  assert.deepEqual(revealTimes(s), s.marks)
+  s.fixedSteps = [1, 2, 3, 4]
+  assert.equal(shownStep(revealTimes(s), 9), 0)
+  assert.deepEqual(timedSteps(s), [])
+})
+test('flat slide bands and live recording marks skip fixed items', () => {
+  const s = {
+    title: 'A',
+    narration: '',
+    duration: 6,
+    revealEnabled: true,
+    fixedSteps: [1],
+    marks: [0, null, 3.7],
+    powerpoint: { id: 'a', image: 'data:image/jpeg;base64,AQID', content: '' },
+  }
+  assert.deepEqual(validate({ slides: [s] }).slides, [s])
+  assert.deepEqual(revealTimes(s), [0, null, 3.7])
+  for (const fixedSteps of [[0], [3], [1, 1], ['1'], false]) {
+    assert.throws(() => validate({ slides: [{ ...s, fixedSteps }] }), /fixed steps/)
+  }
+})
+test('reading guide preserves multilingual words, punctuation and paragraphs', () => {
+  const script = 'Read slowly.\nثم  اقرأ، الآن!'
+  const words = readingTrack(script)
+  assert.equal(words.map((w) => w.word + w.space).join(''), script)
+  assert.equal(words[0].start, 0)
+  assert.ok(words[2].start - words[1].start > words[1].start)
+  assert.ok(words.at(-1).start < words.length)
+  assert.deepEqual(readingTrack('   '), [])
 })
 test('PowerPoint layer validation rejects URLs and out-of-bounds patches', () => {
   const patch = {

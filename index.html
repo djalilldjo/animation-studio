@@ -140,9 +140,35 @@
               <span id="recordStep"></span>
               <button class="primary" id="nextReveal">Next reveal</button>
             </div>
-            <label class="check" id="noiseChoice">
-              <input id="autoNoise" type="checkbox" />Reduce noise after recording or upload
-            </label>
+            <div id="recordOptions">
+              <label class="check" id="noiseChoice">
+                <input id="autoNoise" type="checkbox" />Reduce noise after recording or upload
+              </label>
+              <label class="check" id="scrollChoice" hidden>
+                <input id="autoScroll" type="checkbox" checked />Scroll narration while recording
+              </label>
+            </div>
+            <section id="prompter" aria-label="Recording teleprompter" hidden>
+              <div id="readingControls">
+                <span id="recordClock">00:00</span>
+                <button id="pauseScroll" class="link">Pause scroll</button>
+                <div class="spacer"></div>
+                <input
+                  type="range"
+                  id="readingSpeed"
+                  min="60"
+                  max="240"
+                  step="5"
+                  value="130"
+                  aria-label="Reading speed in words per minute"
+                />
+                <output for="readingSpeed" id="readingRate">130 wpm</output>
+              </div>
+              <div id="readingText" dir="auto" tabindex="0" aria-label="Narration script"></div>
+              <small
+                >Click a word to continue from there. Pausing the scroll keeps the microphone on.</small
+              >
+            </section>
             <small id="noiseProgress" role="status" hidden></small>
             <textarea
               id="narration"
@@ -233,6 +259,7 @@
             <button class="outline wide" id="upgradeDeck" hidden>Load original PPTX for reveals</button>
             <input type="file" accept=".pptx" id="originalDeck" hidden />
             <div id="revealEditor">
+              <small>Fixed steps stay visible from the start. The first step is always fixed.</small>
               <div id="revealRows"></div>
               <button id="autoTimes" class="link">Reset to automatic timing</button>
               <button id="syncSpeech" class="outline wide" hidden>Sync to recorded words</button>

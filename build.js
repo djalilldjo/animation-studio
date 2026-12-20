@@ -13,6 +13,7 @@ for (const name of [
   'audio-tools.js',
   'video.js',
   'transitions.js',
+  'prompter.js',
   'examples.js',
   'lesson.js',
   'mark.svg',
